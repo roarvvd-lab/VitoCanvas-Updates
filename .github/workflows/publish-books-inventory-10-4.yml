@@ -1,0 +1,49 @@
+name: Publish VitoCanvas 10.4 books and inventory
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-books-inventory-10-4.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: vitocanvas-10-4
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'roarvvd-lab/VitoCanvas-Updates' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: roarvvd-lab/VitoCanvas-Updates
+    steps:
+      - name: Build and verify code-only books and inventory update
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v10.4.0 >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.'
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          gh release download v10.2.0 --pattern VitoCanvas-Update.zip --output source.zip
+          echo 'da79af6bacb86172f1bfecba61d3299aa0a3b35124e203dacf76e093b8363aeb  source.zip' | sha256sum -c -
+          gh api "repos/$GH_REPO/contents/releases/build_books_inventory_10_4.py?ref=$GITHUB_SHA" --jq .content | base64 -d > build.py
+          python3 build.py source.zip VitoCanvas-Update.zip
+          python3 - <<'PY'
+          import zipfile,re,json
+          with zipfile.ZipFile('VitoCanvas-Update.zip') as z:
+              assert z.testzip() is None
+              assert json.loads(z.read('release.json'))=={'version':'10.4.0','format':1}
+              text=z.read('index.template.html').decode()
+              assert text.count('<script id="seed" type="application/json">__VITOCANVAS_PRIVATE_SEED__</script>')==1
+              assert 'id="sampleEditor"' in text and 'id="inventoryCSV"' in text
+              scripts=re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',text,re.S)
+              open('check.js','w').write('\n'.join(x for x in scripts if x!='__VITOCANVAS_PRIVATE_SEED__'))
+              open('server.js','wb').write(z.read('server.js'))
+          PY
+          node --check check.js
+          node --check server.js
+          sha256sum VitoCanvas-Update.zip
+          gh release create v10.4.0 VitoCanvas-Update.zip --target "$GITHUB_SHA" --title 'VitoCanvas V10.4 - Books and Inventory' --notes 'Cumulative V10.3/V10.4 upgrade: protected sample-page reader, owner sample editor, inventory filtering and CSV reports, private sample directory exclusions. No private catalog or books included.' --latest
