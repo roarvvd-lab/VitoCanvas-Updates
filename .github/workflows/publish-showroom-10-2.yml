@@ -1,0 +1,47 @@
+name: Publish VitoCanvas 10.2 Little Roar showroom
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-showroom-10-2.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: vitocanvas-10-2
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'roarvvd-lab/VitoCanvas-Updates' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: roarvvd-lab/VitoCanvas-Updates
+    steps:
+      - name: Build and verify code-only Little Roar showroom
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v10.2.0 >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.'
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          gh release download v10.1.0 --pattern VitoCanvas-Update.zip --output source.zip
+          echo '129632bcac8ae8320e504fa4f7e52b2d5f2f9c627d242ac3357f27b598223a43  source.zip' | sha256sum -c -
+          gh api "repos/$GH_REPO/contents/releases/build_showroom_10_2.py?ref=$GITHUB_SHA" --jq .content | base64 -d > build.py
+          python3 build.py source.zip VitoCanvas-Update.zip
+          python3 - <<'PY'
+          import zipfile,re,json
+          with zipfile.ZipFile('VitoCanvas-Update.zip') as z:
+              assert z.testzip() is None
+              assert json.loads(z.read('release.json'))=={'version':'10.2.0','format':1}
+              text=z.read('index.template.html').decode()
+              assert text.count('<script id="seed" type="application/json">__VITOCANVAS_PRIVATE_SEED__</script>')==1
+              assert 'id="roarShowroom"' in text
+              scripts=re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',text,re.S)
+              open('check.js','w').write('\n'.join(x for x in scripts if x!='__VITOCANVAS_PRIVATE_SEED__'))
+          PY
+          node --check check.js
+          sha256sum VitoCanvas-Update.zip
+          gh release create v10.2.0 VitoCanvas-Update.zip --target "$GITHUB_SHA" --title 'VitoCanvas V10.2 - Little Roar Showroom' --notes 'Dedicated Little Roar Adventures showroom, featured book cover shelf, live counts, direct book purchase and responsive design. Existing catalog and artwork protection retained. No private catalog or books included.' --latest
