@@ -28,7 +28,10 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/vitocanvas-test"
           cd "$RUNNER_TEMP/vitocanvas-test"
-          gh release download v10.0.0 --pattern VitoCanvas-Update.zip --output original.zip
+          gh api "repos/$GH_REPO/releases/tags/v10.0.0" > release-metadata.json
+          jq '.assets | map({name,size,digest})' release-metadata.json
+          asset_id=$(jq -er '[.assets[] | select(.digest == "sha256:3c579074450b57c83a9bcb278d412d361eccefb16a0dba6ae48b2a1dfbb8c9ea" or ((.digest == null or .digest == "") and .size == 3740405))] | if length == 1 then .[0].id else error("Exactly one verified source asset required; attach the original code-only ZIP to v10.0.0.") end' release-metadata.json)
+          gh api "repos/$GH_REPO/releases/assets/$asset_id" -H 'Accept: application/octet-stream' > original.zip
           echo '3c579074450b57c83a9bcb278d412d361eccefb16a0dba6ae48b2a1dfbb8c9ea  original.zip' | sha256sum -c -
           python3 - <<'PY'
           import json, zipfile
@@ -42,7 +45,7 @@ jobs:
           template = files['index.template.html']
           assert template.count(b'<script id="seed" type="application/json">__VITOCANVAS_PRIVATE_SEED__</script>') == 1
           assert template.count(b'VitoCanvas V10 \xc2\xb7 Live Update Edition') == 1
-          files['index.template.html'] = template.replace(b'VitoCanvas V10 \xc2\xb7 Live Update Edition', b'VitoCanvas V10.0.1 \xc2\xb7 Live Update Verified')
+          files['index.template.html'] = template.replace(b'VitoCanvas V10 \xc2\xb7 Live Update Edition', b'VitoCanvas V10.0.1 \xc2\xb7 Live Update Test')
           manifest['version'] = '10.0.1'
           files['release.json'] = json.dumps(manifest).encode()
           package = json.loads(files['package.json'])
