@@ -1,0 +1,59 @@
+name: Publish VitoCanvas 10.0.1 update test
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/vitocanvas-update-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: vitocanvas-10-0-1-test
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'roarvvd-lab/VitoCanvas-Updates' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: roarvvd-lab/VitoCanvas-Updates
+    steps:
+      - name: Verify source release and build code-only test
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v10.0.1 >/dev/null 2>&1; then
+            echo 'Test release already exists; refusing to replace it.'
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/vitocanvas-test"
+          cd "$RUNNER_TEMP/vitocanvas-test"
+          gh release download v10.0.0 --pattern VitoCanvas-Update.zip --output original.zip
+          echo '3c579074450b57c83a9bcb278d412d361eccefb16a0dba6ae48b2a1dfbb8c9ea  original.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import json, zipfile
+          expected = {'index.template.html','Start-VitoCanvas.ps1','server.js','package.json','manifest.webmanifest','icon-192.png','icon-512.png','sw.js','release.json'}
+          with zipfile.ZipFile('original.zip') as src:
+              assert set(src.namelist()) == expected and len(src.namelist()) == len(expected)
+              assert src.testzip() is None
+              files = {n: src.read(n) for n in expected}
+          manifest = json.loads(files['release.json'])
+          assert manifest == {'version':'10.0.0','format':1}
+          template = files['index.template.html']
+          assert template.count(b'<script id="seed" type="application/json">__VITOCANVAS_PRIVATE_SEED__</script>') == 1
+          assert template.count(b'VitoCanvas V10 \xc2\xb7 Live Update Edition') == 1
+          files['index.template.html'] = template.replace(b'VitoCanvas V10 \xc2\xb7 Live Update Edition', b'VitoCanvas V10.0.1 \xc2\xb7 Live Update Verified')
+          manifest['version'] = '10.0.1'
+          files['release.json'] = json.dumps(manifest).encode()
+          package = json.loads(files['package.json'])
+          package['version'] = '10.0.1'
+          files['package.json'] = json.dumps(package, indent=2).encode()
+          files['sw.js'] = files['sw.js'].replace(b'vitocanvas-live-v10"', b'vitocanvas-live-v10.0.1"')
+          with zipfile.ZipFile('VitoCanvas-Update.zip','w',compression=zipfile.ZIP_DEFLATED) as dst:
+              for n in sorted(expected): dst.writestr(n,files[n])
+          with zipfile.ZipFile('VitoCanvas-Update.zip') as dst:
+              assert dst.testzip() is None
+              assert set(dst.namelist()) == expected
+          PY
+          sha256sum VitoCanvas-Update.zip
+          gh release create v10.0.1 VitoCanvas-Update.zip --target "$GITHUB_SHA" --title 'VitoCanvas 10.0.1 - updater test' --notes 'Code-only update transport test. Preserves existing features, artwork, inventory and settings. No private catalog included.' --latest
