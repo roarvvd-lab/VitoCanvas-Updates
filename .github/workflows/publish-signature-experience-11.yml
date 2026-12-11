@@ -30,6 +30,7 @@ jobs:
           gh release download v10.9.0 --pattern VitoCanvas-Update.zip --output source.zip
           echo '9b99121d39a9d6be1180ad4481331d14d23bfdcbb8be9361b3d0fb653f7c8242  source.zip' | sha256sum -c -
           gh api "repos/$GH_REPO/contents/releases/build_signature_experience_11.py?ref=$GITHUB_SHA" --jq .content | base64 -d > build.py
+          python3 -m py_compile build.py
           python3 build.py source.zip VitoCanvas-Update.zip
           python3 - <<'PY'
           import zipfile,re,json
