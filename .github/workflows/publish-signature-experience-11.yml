@@ -63,10 +63,11 @@ jobs:
                 launch(target);ok(el(dialog).open,'Direct launch '+dialog);el(dialog).close();await wait(150);
                 if(el('owner').open)el('owner').close();await wait(100);
               }
-              ok(unitPrice(fixture,'S')===20,'Kings S price retained');
-              ok(unitPrice({...fixture,audience:'Youth'},'XXS')===18,'Youth price retained');
-              ok(unitPrice({...fixture,audience:'Queens'},'2XL')===25,'Queens 2XL price retained');
-              ok(unitPrice(book,'Standard')===18,'Book price retained');
+              ok(unitPrice(fixture,'S')===2000,'Kings S price retained');
+              ok(unitPrice({...fixture,audience:'Youth'},'XXS')===1800,'Youth price retained');
+              ok(unitPrice({...fixture,audience:'Queens'},'2XL')===2500,'Queens 2XL price retained');
+              ok(unitPrice(book,'Standard')===1800,'Book price retained');
+              launch('showroomOpen');ok(el('showroomLab').open,'Showroom launch for price test');el('srPrices').checked=true;el('srPrices').dispatchEvent(new Event('change'));ok(el('srPrice').textContent==='$20.00','Showroom apparel price dollars: '+el('srPrice').textContent);el('srNext').click();ok(el('srPrice').textContent==='$18.00','Showroom book price dollars');el('showroomLab').close();await wait(150);if(el('owner').open)el('owner').close();await wait(100);
               localStorage.setItem('vitocanvas.vitovision.logo.v1',a);
               let exported;download=b=>{exported=b};await exportShop();ok(exported instanceof Blob,'Protected export created');
               let doc=new DOMParser().parseFromString(await exported.text(),'text/html');
