@@ -1,0 +1,82 @@
+name: Publish VitoCanvas 10.6 VitoVision identity
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-vitovision-identity-10-6.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: vitocanvas-10-6
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'roarvvd-lab/VitoCanvas-Updates' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: roarvvd-lab/VitoCanvas-Updates
+    steps:
+      - name: Verify and test local brand integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v10.6.0 >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.'
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          gh release download v10.5.1 --pattern VitoCanvas-Update.zip --output source.zip
+          echo '0df99f1eb1c3886e75406603f86eca641ae73a73c03a78237c9416d457998501  source.zip' | sha256sum -c -
+          gh api "repos/$GH_REPO/contents/releases/build_vitovision_identity_10_6.py?ref=$GITHUB_SHA" --jq .content | base64 -d > build.py
+          python3 build.py source.zip VitoCanvas-Update.zip
+          python3 - <<'PY'
+          import zipfile,re,json
+          with zipfile.ZipFile('VitoCanvas-Update.zip') as z,zipfile.ZipFile('source.zip') as old:
+              assert z.testzip() is None and set(z.namelist())==set(old.namelist())
+              assert json.loads(z.read('release.json'))=={'version':'10.6.0','format':1}
+              assert z.read('server.js')==old.read('server.js')
+              text=z.read('index.template.html').decode()
+              assert text.count('<script id="seed" type="application/json">__VITOCANVAS_PRIVATE_SEED__</script>')==1
+              assert 'id="advancedMockup"' in text and 'id="vvdCompany"' in text
+              scripts=re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',text,re.S)
+              open('check.js','w').write('\n'.join(x for x in scripts if x!='__VITOCANVAS_PRIVATE_SEED__'))
+              open('server.js','wb').write(z.read('server.js'))
+          test=r"""<script>
+          (async()=>{
+            let result=document.createElement('pre');result.id='vvd-test-result';document.body.append(result);
+            function ok(x,m){if(!x)throw Error(m)}
+            try{
+              ok(ownerMode,'Owner access');
+              let el=id=>document.getElementById(id);
+              let canvas=document.createElement('canvas');canvas.width=1500;canvas.height=1000;let ctx=canvas.getContext('2d');ctx.fillStyle='#ff2038';ctx.fillRect(200,200,1100,600);let blob=await new Promise(r=>canvas.toBlob(r,'image/png'));
+              el('owner').showModal();el('vvdBrandOpen').click();ok(el('vvdSettings').open,'Brand settings accessible');
+              let dt=new DataTransfer();dt.items.add(new File([blob],'synthetic-test-logo.png',{type:'image/png'}));el('vvdLogoFile').files=dt.files;el('vvdSaveLogo').click();
+              for(let i=0;i<50&&el('vvdSaveLogo').disabled;i++)await new Promise(r=>setTimeout(r,100));
+              let logo=localStorage.getItem('vitocanvas.vitovision.logo.v1');ok(logo&&logo.startsWith('data:image/png;base64,'),'Local PNG persisted');
+              ok(!el('vvdEmblem').hidden&&el('vvdFallback').hidden&&el('vvdEmblem').src===logo,'Dashboard logo applied');
+              let bitmap=await createImageBitmap(await(await fetch(logo)).blob());ok(bitmap.width===960&&bitmap.height===640,'Aspect ratio preserved');let c=document.createElement('canvas');c.width=1;c.height=1;let cx=c.getContext('2d');cx.drawImage(bitmap,0,0);ok(cx.getImageData(0,0,1,1).data[3]===0,'Transparency retained');bitmap.close();
+              el('vvdSettingsClose').click();await new Promise(r=>setTimeout(r,100));el('owner').close();el('vvdAboutOpen').click();ok(el('vvdAbout').open&&!el('vvdAboutLogo').hidden,'Company profile displays logo');el('vvdAboutClose').click();
+              products=[{id:'fixture',title:'Sample Book',brand:'Little Roar Adventures',collectionFolder:'Little Roar Adventures',department:'Books',art:canvas.toDataURL('image/png'),theme:'Learning',sale:{enabled:true,cents:1500,sizes:['Standard'],colors:['#17181c']},mockType:'template'}];
+              let exported;download=b=>{exported=b};await exportShop();ok(exported instanceof Blob,'Protected export generated');let doc=new DOMParser().parseFromString(await exported.text(),'text/html');ok(!doc.getElementById('vvdSettings')&&!doc.getElementById('vvdBrandOpen'),'Owner brand controls removed');ok(!doc.getElementById('vvdEmblem').hasAttribute('src')&&!doc.getElementById('vvdFallback').hidden,'Private logo removed from public export');ok(!doc.documentElement.outerHTML.includes(logo),'No local logo bytes in export');
+              el('owner').showModal();el('vvdBrandOpen').click();el('vvdRemoveLogo').click();ok(!localStorage.getItem('vitocanvas.vitovision.logo.v1')&&el('vvdEmblem').hidden&&!el('vvdFallback').hidden,'Reset branding works');
+              result.textContent='VVD_TEST_PASS';
+            }catch(e){result.textContent='VVD_TEST_FAIL: '+String(e.stack||e)}
+          })();
+          </script>"""
+          open('smoke.html','w').write(text.replace('__VITOCANVAS_PRIVATE_SEED__','[]').replace('</body></html>',test+'</body></html>'))
+          PY
+          node --check check.js
+          node --check server.js
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          env -u GH_TOKEN "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --user-data-dir="$RUNNER_TEMP/vvd-browser" --virtual-time-budget=25000 --dump-dom "file://$RUNNER_TEMP/smoke.html" > smoke-result.html 2> browser.log
+          python3 - <<'PY'
+          import re
+          s=open('smoke-result.html').read()
+          m=re.search(r'<pre id="vvd-test-result">(.*?)</pre>',s,re.S)
+          assert m and m.group(1)=='VVD_TEST_PASS',m.group(1)[:1500] if m else 'Browser smoke result not found'
+          print('PASS: local logo import and persistence, aspect ratio, alpha, company profile, private logo exclusion, reset.')
+          PY
+          sha256sum VitoCanvas-Update.zip
+          gh release create v10.6.0 VitoCanvas-Update.zip --target "$GITHUB_SHA" --title 'VitoCanvas V10.6 - VitoVision Signature Identity' --notes 'Company identity panel, service profile, local transparent logo import, persistent owner branding and private logo exclusion from protected exports. VitoCanvas name and advanced mockup studio retained. Source logo is not included; apply it once in Owner Studio > VitoVision brand settings. E-commerce unchanged.' --latest
