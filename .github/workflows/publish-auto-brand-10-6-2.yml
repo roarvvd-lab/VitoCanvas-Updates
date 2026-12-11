@@ -1,0 +1,125 @@
+name: Publish VitoCanvas 10.6.2 automatic brand setup
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-auto-brand-10-6-2.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: vitocanvas-10-6-2
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'roarvvd-lab/VitoCanvas-Updates' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: roarvvd-lab/VitoCanvas-Updates
+    steps:
+      - name: Test automatic local brand setup and publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v10.6.2 >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.'
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          gh release download v10.6.1 --pattern VitoCanvas-Update.zip --output source.zip
+          echo '9b544f5e977bea6f5b91e4d58e398b3491f8d1ead9397323a637790280c638f1  source.zip' | sha256sum -c -
+          gh api "repos/$GH_REPO/contents/releases/build_auto_brand_10_6_2.py?ref=$GITHUB_SHA" --jq .content | base64 -d > build.py
+          python3 build.py source.zip VitoCanvas-Update.zip
+          python3 - <<'PY'
+          import zipfile,re,json
+          with zipfile.ZipFile('VitoCanvas-Update.zip') as z,zipfile.ZipFile('source.zip') as old:
+              assert z.testzip() is None and set(z.namelist())==set(old.namelist())
+              assert json.loads(z.read('release.json'))=={'version':'10.6.2','format':1}
+              assert z.read('server.js')==old.read('server.js')
+              text=z.read('index.template.html').decode()
+              assert text.count('<script id="seed" type="application/json">__VITOCANVAS_PRIVATE_SEED__</script>')==1
+              assert 'id="advancedMockup"' in text and 'id="vvdCompany"' in text
+              scripts=re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',text,re.S)
+              open('check.js','w').write('\n'.join(x for x in scripts if x!='__VITOCANVAS_PRIVATE_SEED__'))
+              open('Start-VitoCanvas.ps1','wb').write(z.read('Start-VitoCanvas.ps1'))
+              open('server.js','wb').write(z.read('server.js'))
+          test=r"""<script>
+          (async()=>{
+            let result=document.createElement('pre');result.id='brand-test-result';document.body.append(result);
+            const ok=(x,m)=>{if(!x)throw Error(m)}, wait=ms=>new Promise(r=>setTimeout(r,ms));
+            try{
+              ok(ownerMode&&!protectedStore,'Local owner context');
+              let v='vitocanvas.vitovision.logo.v1',r='vitocanvas.littleroar.logo.v1';
+              for(let i=0;i<100&&(!localStorage.getItem(v)||!localStorage.getItem(r));i++)await wait(100);
+              let a=localStorage.getItem(v),b=localStorage.getItem(r);
+              ok(a&&b&&a!==b,'Two different logos automatically applied');
+              ok(document.getElementById('vvdEmblem').src===a,'Company branding');
+              departmentFilter='Books';current=ROAR;favorites=false;render();await wait(150);
+              ok(document.querySelector('#roarShowroom [data-roar-logo]').src===b,'Franchise branding');
+              ok(await vcApprovedBrandCopy('vitovision',v)==='','Existing logo not overridden');
+              localStorage.setItem(v+'.skipAuto','1');localStorage.removeItem(v);
+              ok(await vcApprovedBrandCopy('vitovision',v)==='','Reset choice respected');
+              result.textContent='AUTO_BRAND_PASS';
+            }catch(e){result.textContent='AUTO_BRAND_FAIL: '+String(e.stack||e)}
+          })();
+          </script>"""
+          open('smoke.html','w').write(text.replace('__VITOCANVAS_PRIVATE_SEED__','[]').replace('</body></html>',test+'</body></html>'))
+          PY
+          node --check check.js
+          node --check server.js
+          pwsh -NoProfile -Command '$tokens=$null; $errs=$null; [System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) "Start-VitoCanvas.ps1"),[ref]$tokens,[ref]$errs) | Out-Null; if($errs.Count){$errs | Out-String | Write-Error; exit 1}; Write-Host "PowerShell syntax passed"'
+          # The test server supplies synthetic transparent PNGs only.
+          cat > fixture-server.py <<'PY'
+          import http.server,struct,zlib
+          def png(color):
+              def chunk(t,d):return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
+              raw=b''.join(b'\0'+b'\0\0\0\0'+bytes((*color,255))*30+b'\0\0\0\0' for _ in range(16))
+              return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',32,16,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+          class Handler(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  p=self.path.split('?',1)[0]
+                  if p=='/':data=open('smoke.html','rb').read();kind='text/html'
+                  elif p=='/api/approved-brand/vitovision':data=png((255,30,40));kind='image/png'
+                  elif p=='/api/approved-brand/littleroar':data=png((255,180,40));kind='image/png'
+                  else:self.send_error(404);return
+                  self.send_response(200);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+          http.server.HTTPServer(('127.0.0.1',8765),Handler).serve_forever()
+          PY
+          env -u GH_TOKEN python3 fixture-server.py > fixture.log 2>&1 &
+          fixture_pid=$!
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          env -u GH_TOKEN "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir="$RUNNER_TEMP/brand-browser" "http://127.0.0.1:8765/?owner=1" > browser.log 2>&1 &
+          browser_pid=$!
+          trap 'kill "$browser_pid" "$fixture_pid" 2>/dev/null || true' EXIT
+          cat > browser-test.cjs <<'JS'
+          const fs=require('node:fs/promises');
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          (async()=>{
+            const file=process.env.RUNNER_TEMP+'/brand-browser/DevToolsActivePort';
+            let port,tab;
+            for(let i=0;i<100;i++){
+              try{port=Number((await fs.readFile(file,'utf8')).split('\n')[0]);if(port){let tabs=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();tab=tabs.find(t=>t.type==='page'&&t.url.startsWith('http://127.0.0.1:8765/'));if(tab)break}}catch{}
+              await sleep(250);
+            }
+            if(!tab)throw Error('Browser page not available');
+            const ws=new WebSocket(tab.webSocketDebuggerUrl);
+            await new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true})});
+            let id=0;const pending=new Map();
+            ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
+            const call=(method,params={})=>new Promise((resolve,reject)=>{let n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}))});
+            try{
+              for(let i=0;i<120;i++){
+                const r=await call('Runtime.evaluate',{expression:"document.getElementById('brand-test-result')?.textContent || ''",returnByValue:true});
+                let v=r.result?.value;
+                if(v==='AUTO_BRAND_PASS'){console.log('PASS: both synthetic logos loaded automatically, separate storage and showroom placement, existing branding and reset respected.');return;}
+                if(v?.startsWith('AUTO_BRAND_FAIL'))throw Error(v);
+                await sleep(500);
+              }
+              throw Error('Automatic brand validation timed out');
+            }finally{ws.close()}
+          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+          node browser-test.cjs
+          sha256sum VitoCanvas-Update.zip
+          gh release create v10.6.2 VitoCanvas-Update.zip --target "$GITHUB_SHA" --title 'VitoCanvas V10.6.2 - Automatic Brand Setup' --notes 'Automatic local import when the exact supplied VitoVision and Little Roar PNGs are found in designated Downloads or VitoCanvas folders. Checks exact size and SHA-256; existing logo settings and explicit resets take priority. No original logo images included in the public update. Manual import remains available. Hosting and payment code unchanged.' --latest
