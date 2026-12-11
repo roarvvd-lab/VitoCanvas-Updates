@@ -1,0 +1,116 @@
+name: Publish VitoCanvas 10.6.1 dual brand identities
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-dual-identity-10-6-1.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: vitocanvas-10-6-1
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'roarvvd-lab/VitoCanvas-Updates' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: roarvvd-lab/VitoCanvas-Updates
+    steps:
+      - name: Verify and test local brand integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v10.6.1 >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.'
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          gh release download v10.6.0 --pattern VitoCanvas-Update.zip --output source.zip
+          echo 'b56439a724cea645f48dc893d9c5f051aa43b3d7efa324d7b7272ec41856cebd  source.zip' | sha256sum -c -
+          gh api "repos/$GH_REPO/contents/releases/build_dual_identity_10_6_1.py?ref=$GITHUB_SHA" --jq .content | base64 -d > build.py
+          python3 build.py source.zip VitoCanvas-Update.zip
+          python3 - <<'PY'
+          import zipfile,re,json
+          with zipfile.ZipFile('VitoCanvas-Update.zip') as z,zipfile.ZipFile('source.zip') as old:
+              assert z.testzip() is None and set(z.namelist())==set(old.namelist())
+              assert json.loads(z.read('release.json'))=={'version':'10.6.1','format':1}
+              assert z.read('server.js')==old.read('server.js')
+              text=z.read('index.template.html').decode()
+              assert text.count('<script id="seed" type="application/json">__VITOCANVAS_PRIVATE_SEED__</script>')==1
+              assert 'id="advancedMockup"' in text and 'id="vvdCompany"' in text
+              scripts=re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',text,re.S)
+              open('check.js','w').write('\n'.join(x for x in scripts if x!='__VITOCANVAS_PRIVATE_SEED__'))
+              open('server.js','wb').write(z.read('server.js'))
+          test=r"""<script>
+          (async()=>{
+            let result=document.createElement('pre');result.id='vvd-test-result';document.body.append(result);
+            function ok(x,m){if(!x)throw Error(m)}
+            try{
+              ok(ownerMode,'Owner access');
+              let el=id=>document.getElementById(id);
+              let canvas=document.createElement('canvas');canvas.width=1500;canvas.height=1000;let ctx=canvas.getContext('2d');ctx.fillStyle='#ff2038';ctx.fillRect(200,200,1100,600);let blob=await new Promise(r=>canvas.toBlob(r,'image/png'));
+              el('owner').showModal();el('vvdBrandOpen').click();ok(el('vvdSettings').open,'Brand settings accessible');
+              let dt=new DataTransfer();dt.items.add(new File([blob],'synthetic-test-logo.png',{type:'image/png'}));el('vvdLogoFile').files=dt.files;el('vvdSaveLogo').click();
+              for(let i=0;i<50&&el('vvdSaveLogo').disabled;i++)await new Promise(r=>setTimeout(r,100));
+              let logo=localStorage.getItem('vitocanvas.vitovision.logo.v1');ok(logo&&logo.startsWith('data:image/png;base64,'),'Local PNG persisted');
+              ok(!el('vvdEmblem').hidden&&el('vvdFallback').hidden&&el('vvdEmblem').src===logo,'Dashboard logo applied');
+              let bitmap=await createImageBitmap(await(await fetch(logo)).blob());ok(bitmap.width===960&&bitmap.height===640,'Aspect ratio preserved');let c=document.createElement('canvas');c.width=1;c.height=1;let cx=c.getContext('2d');cx.drawImage(bitmap,0,0);ok(cx.getImageData(0,0,1,1).data[3]===0,'Transparency retained');bitmap.close();
+              el('vvdSettingsClose').click();await new Promise(r=>setTimeout(r,100));el('owner').close();el('vvdAboutOpen').click();ok(el('vvdAbout').open&&!el('vvdAboutLogo').hidden,'Company profile displays logo');el('vvdAboutClose').click();
+              products=[{id:'fixture',title:'Sample Book',brand:'Little Roar Adventures',collectionFolder:'Little Roar Adventures',department:'Books',art:canvas.toDataURL('image/png'),theme:'Learning',sale:{enabled:true,cents:1500,sizes:['Standard'],colors:['#17181c']},mockType:'template'}];
+              ctx.clearRect(0,0,1500,1000);ctx.fillStyle='#f1b642';ctx.fillRect(250,150,1000,700);let roarBlob=await new Promise(r=>canvas.toBlob(r,'image/png'));
+              el('owner').showModal();el('vvdBrandOpen').click();let rt=new DataTransfer();rt.items.add(new File([roarBlob],'synthetic-roar.png',{type:'image/png'}));el('roarLogoFile').files=rt.files;el('roarSaveLogo').click();
+              for(let i=0;i<50&&el('roarSaveLogo').disabled;i++)await new Promise(r=>setTimeout(r,100));
+              let roar=localStorage.getItem('vitocanvas.littleroar.logo.v1');ok(roar&&roar!==logo&&localStorage.getItem('vitocanvas.vitovision.logo.v1')===logo,'Independent logo storage');
+              el('vvdSettingsClose').click();await new Promise(r=>setTimeout(r,100));el('owner').close();
+              departmentFilter='Books';current=ROAR;favorites=false;render();await new Promise(r=>setTimeout(r,100));
+              let roarImage=document.querySelector('#roarShowroom [data-roar-logo]');ok(roarImage&&!roarImage.hidden&&roarImage.src===roar,'Little Roar showroom logo');
+              let exported;download=b=>{exported=b};await exportShop();ok(exported instanceof Blob,'Protected export generated');let doc=new DOMParser().parseFromString(await exported.text(),'text/html');ok(!doc.getElementById('vvdSettings')&&!doc.getElementById('vvdBrandOpen'),'Owner brand controls removed');ok(!doc.getElementById('vvdEmblem').hasAttribute('src')&&!doc.getElementById('vvdFallback').hidden,'Private logo removed from public export');ok(!doc.documentElement.outerHTML.includes(logo),'No local logo bytes in export');ok(!doc.documentElement.outerHTML.includes(roar),'No Little Roar logo bytes in protected export');
+              el('owner').showModal();el('vvdBrandOpen').click();el('vvdRemoveLogo').click();ok(!localStorage.getItem('vitocanvas.vitovision.logo.v1')&&el('vvdEmblem').hidden&&!el('vvdFallback').hidden,'Reset branding works');
+              ok(localStorage.getItem('vitocanvas.littleroar.logo.v1')===roar,'VitoVision reset did not remove Little Roar logo');el('roarRemoveLogo').click();ok(!localStorage.getItem('vitocanvas.littleroar.logo.v1'),'Little Roar reset works independently');
+              result.textContent='VVD_TEST_PASS';
+            }catch(e){result.textContent='VVD_TEST_FAIL: '+String(e.stack||e)}
+          })();
+          </script>"""
+          open('smoke.html','w').write(text.replace('__VITOCANVAS_PRIVATE_SEED__','[]').replace('</body></html>',test+'</body></html>'))
+          PY
+          node --check check.js
+          node --check server.js
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          env -u GH_TOKEN "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir="$RUNNER_TEMP/vvd-browser" "file://$RUNNER_TEMP/smoke.html" > browser.log 2>&1 &
+          browser_pid=$!
+          trap 'kill "$browser_pid" 2>/dev/null || true' EXIT
+          cat > browser-test.cjs <<'JS'
+          const fs=require('node:fs/promises');
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          (async()=>{
+            const file=process.env.RUNNER_TEMP+'/vvd-browser/DevToolsActivePort';
+            let port,tab;
+            for(let i=0;i<100;i++){
+              try{port=Number((await fs.readFile(file,'utf8')).split('\n')[0]);if(port){let tabs=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();tab=tabs.find(t=>t.type==='page'&&t.url.endsWith('/smoke.html'));if(tab)break}}catch{}
+              await sleep(250);
+            }
+            if(!tab)throw Error('Browser page not available');
+            const ws=new WebSocket(tab.webSocketDebuggerUrl);
+            await new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true})});
+            let id=0;
+            const pending=new Map();
+            ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
+            const call=(method,params={})=>new Promise((resolve,reject)=>{let n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}))});
+            try{
+              for(let i=0;i<120;i++){
+                const r=await call('Runtime.evaluate',{expression:"document.getElementById('vvd-test-result')?.textContent || ''",returnByValue:true});
+                let v=r.result?.value;
+                if(v==='VVD_TEST_PASS'){console.log('PASS: independent dual logo import and storage, transparency, showroom branding, protected export, reset.');return;}
+                if(v?.startsWith('VVD_TEST_FAIL'))throw Error(v);
+                await sleep(500);
+              }
+              const debug=await call('Runtime.evaluate',{expression:"JSON.stringify({logoStatus:document.getElementById('vvdBrandStatus')?.textContent,ready:document.readyState,result:document.getElementById('vvd-test-result')?.textContent})",returnByValue:true});
+              throw Error('Browser validation timed out: '+debug.result?.value);
+            }finally{ws.close()}
+          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+          node browser-test.cjs
+          sha256sum VitoCanvas-Update.zip
+          gh release create v10.6.1 VitoCanvas-Update.zip --target "$GITHUB_SHA" --title 'VitoCanvas V10.6.1 - Signature Brand Identities' --notes 'Independent VitoVision and Little Roar Adventures logo settings, dedicated Little Roar showroom emblem, persistent local display copies, and protected export exclusion. Import each supplied logo once in Owner Studio. No original logo assets included. E-commerce unchanged.' --latest
