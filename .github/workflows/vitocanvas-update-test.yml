@@ -28,11 +28,46 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/vitocanvas-test"
           cd "$RUNNER_TEMP/vitocanvas-test"
-          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > release-metadata.json
-          jq 'flatten(1) | map({tag_name,draft,prerelease,assets:(.assets | map({name,size,digest}))})' release-metadata.json
-          asset_id=$(jq -er '[flatten(1)[] | .assets[] | select(.digest == "sha256:3c579074450b57c83a9bcb278d412d361eccefb16a0dba6ae48b2a1dfbb8c9ea" or ((.digest == null or .digest == "") and .size == 3740405))] | if length >= 1 then .[0].id else error("No original code-only update asset found on any release.") end' release-metadata.json)
-          gh api "repos/$GH_REPO/releases/assets/$asset_id" -H 'Accept: application/octet-stream' > original.zip
+          gh api "repos/$GH_REPO/releases/tags/v10.0.0" > release-metadata.json
+          python3 - <<'RECOVER'
+          import hashlib, json, re, subprocess, pathlib
+          from urllib.parse import urlsplit
+          expected = '3c579074450b57c83a9bcb278d412d361eccefb16a0dba6ae48b2a1dfbb8c9ea'
+          release = json.loads(pathlib.Path('release-metadata.json').read_text())
+          destination = pathlib.Path('original.zip')
+          def verified():
+              return destination.is_file() and destination.stat().st_size == 3740405 and hashlib.sha256(destination.read_bytes()).hexdigest() == expected
+          def download(args):
+              destination.unlink(missing_ok=True)
+              result = subprocess.run(args, check=False)
+              return result.returncode == 0 and verified()
+          found = False
+          for asset in release.get('assets', []):
+              if asset.get('size') == 3740405:
+                  with destination.open('wb') as out:
+                      result = subprocess.run(['gh','api','repos/roarvvd-lab/VitoCanvas-Updates/releases/assets/'+str(int(asset['id'])), '-H','Accept: application/octet-stream'],stdout=out,check=False)
+                  if result.returncode == 0 and verified():
+                      found = True
+                      break
+          if not found:
+              urls = list(dict.fromkeys(re.findall(r'https://github\.com/[^\s<>\)\]"]+',release.get('body') or '')))
+              for url in urls[:8]:
+                  parts = urlsplit(url)
+                  if parts.scheme != 'https' or parts.netloc != 'github.com' or not (re.fullmatch(r'/user-attachments/files/[0-9]+/[^/]+',parts.path) or re.fullmatch(r'/roarvvd-lab/VitoCanvas-Updates/files/[0-9]+/[^/]+',parts.path,re.I)):
+                      continue
+                  if download(['curl','--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https','--max-time','30','--max-filesize','5242880','--output',str(destination),'--',url]):
+                      found = True
+                      print('Recovered the exact original update package from the release description.')
+                      break
+          if not found or not verified():
+              raise SystemExit('No checksum-matching package could be recovered from the release or description.')
+          RECOVER
           echo '3c579074450b57c83a9bcb278d412d361eccefb16a0dba6ae48b2a1dfbb8c9ea  original.zip' | sha256sum -c -
+          if ! jq -e '.assets[] | select(.name == "VitoCanvas-Update.zip")' release-metadata.json >/dev/null; then
+            cp original.zip VitoCanvas-Update.zip
+            gh release upload v10.0.0 VitoCanvas-Update.zip
+            rm VitoCanvas-Update.zip
+          fi
           python3 - <<'PY'
           import json, zipfile
           expected = {'index.template.html','Start-VitoCanvas.ps1','server.js','package.json','manifest.webmanifest','icon-192.png','icon-512.png','sw.js','release.json'}
