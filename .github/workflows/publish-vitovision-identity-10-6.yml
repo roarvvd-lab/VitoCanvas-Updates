@@ -70,13 +70,39 @@ jobs:
           node --check check.js
           node --check server.js
           chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
-          env -u GH_TOKEN "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --user-data-dir="$RUNNER_TEMP/vvd-browser" --virtual-time-budget=25000 --dump-dom "file://$RUNNER_TEMP/smoke.html" > smoke-result.html 2> browser.log
-          python3 - <<'PY'
-          import re
-          s=open('smoke-result.html').read()
-          m=re.search(r'<pre id="vvd-test-result">(.*?)</pre>',s,re.S)
-          assert m and m.group(1)=='VVD_TEST_PASS',m.group(1)[:1500] if m else 'Browser smoke result not found'
-          print('PASS: local logo import and persistence, aspect ratio, alpha, company profile, private logo exclusion, reset.')
-          PY
+          env -u GH_TOKEN "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir="$RUNNER_TEMP/vvd-browser" "file://$RUNNER_TEMP/smoke.html" > browser.log 2>&1 &
+          browser_pid=$!
+          trap 'kill "$browser_pid" 2>/dev/null || true' EXIT
+          cat > browser-test.cjs <<'JS'
+          const fs=require('node:fs/promises');
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          (async()=>{
+            const file=process.env.RUNNER_TEMP+'/vvd-browser/DevToolsActivePort';
+            let port,tab;
+            for(let i=0;i<100;i++){
+              try{port=Number((await fs.readFile(file,'utf8')).split('\n')[0]);if(port){let tabs=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();tab=tabs.find(t=>t.type==='page'&&t.url.endsWith('/smoke.html'));if(tab)break}}catch{}
+              await sleep(250);
+            }
+            if(!tab)throw Error('Browser page not available');
+            const ws=new WebSocket(tab.webSocketDebuggerUrl);
+            await new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true})});
+            let id=0;
+            const pending=new Map();
+            ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
+            const call=(method,params={})=>new Promise((resolve,reject)=>{let n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}))});
+            try{
+              for(let i=0;i<120;i++){
+                const r=await call('Runtime.evaluate',{expression:"document.getElementById('vvd-test-result')?.textContent || ''",returnByValue:true});
+                let v=r.result?.value;
+                if(v==='VVD_TEST_PASS'){console.log('PASS: local logo import and persistence, aspect ratio, alpha, company profile, private logo exclusion, reset.');return;}
+                if(v?.startsWith('VVD_TEST_FAIL'))throw Error(v);
+                await sleep(500);
+              }
+              const debug=await call('Runtime.evaluate',{expression:"JSON.stringify({logoStatus:document.getElementById('vvdBrandStatus')?.textContent,ready:document.readyState,result:document.getElementById('vvd-test-result')?.textContent})",returnByValue:true});
+              throw Error('Browser validation timed out: '+debug.result?.value);
+            }finally{ws.close()}
+          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+          node browser-test.cjs
           sha256sum VitoCanvas-Update.zip
           gh release create v10.6.0 VitoCanvas-Update.zip --target "$GITHUB_SHA" --title 'VitoCanvas V10.6 - VitoVision Signature Identity' --notes 'Company identity panel, service profile, local transparent logo import, persistent owner branding and private logo exclusion from protected exports. VitoCanvas name and advanced mockup studio retained. Source logo is not included; apply it once in Owner Studio > VitoVision brand settings. E-commerce unchanged.' --latest
