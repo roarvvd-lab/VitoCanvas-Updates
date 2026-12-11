@@ -1,0 +1,94 @@
+name: Publish VitoCanvas 10.5 secure orders
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-secure-orders-10-5.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: vitocanvas-10-5
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'roarvvd-lab/VitoCanvas-Updates' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: roarvvd-lab/VitoCanvas-Updates
+    steps:
+      - name: Build and test code-only secure orders update
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v10.5.0 >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.'
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          gh release download v10.4.0 --pattern VitoCanvas-Update.zip --output source.zip
+          echo '508b3f8cb072079e3b49c13d361fd504da5706d3a6b447d332d515a872ec1608  source.zip' | sha256sum -c -
+          gh api "repos/$GH_REPO/contents/releases/build_secure_orders_10_5.py?ref=$GITHUB_SHA" --jq .content | base64 -d > build.py
+          python3 build.py source.zip VitoCanvas-Update.zip
+          python3 - <<'PY'
+          import zipfile,re,json
+          with zipfile.ZipFile('VitoCanvas-Update.zip') as z:
+              assert z.testzip() is None
+              assert json.loads(z.read('release.json'))=={'version':'10.5.0','format':1}
+              text=z.read('index.template.html').decode()
+              assert text.count('<script id="seed" type="application/json">__VITOCANVAS_PRIVATE_SEED__</script>')==1
+              scripts=re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',text,re.S)
+              open('check.js','w').write('\n'.join(x for x in scripts if x!='__VITOCANVAS_PRIVATE_SEED__'))
+              open('server.js','wb').write(z.read('server.js'))
+          open('index.html','w').write('<html data-public-preview="protected-v1"><script id="seed" type="application/json">[]</script></html>')
+          PY
+          node --check check.js
+          node --check server.js
+          cat > test-orders.cjs <<'JS'
+          const assert=require('node:assert/strict');
+          Object.assign(process.env,{STRIPE_SECRET_KEY:'sk_test_mock',STRIPE_SHIPPING_RATE_ID:'shr_mock',PUBLIC_BASE_URL:'https://example.com',STRIPE_AUTOMATIC_TAX:'false',VITOCANVAS_ADMIN_PASSWORD:'test-only-password-not-for-production-42'});
+          const realFetch=global.fetch;
+          const session={id:'cs_test_mockorder123456',client_reference_id:'VC-1234567890ABCDEF',metadata:{vitocanvas_store:'v1'},livemode:false,mode:'payment',payment_status:'paid',status:'complete',amount_total:2000,currency:'usd',created:1700000000,customer_details:{email:'PRIVATE@example.com'}};
+          global.fetch=async(url,options)=>{
+            assert(String(url).startsWith('https://api.stripe.com/v1/'));
+            assert.equal(options.headers.Authorization,'Bearer sk_test_mock');
+            return {ok:true,json:async()=>String(url).includes('?limit=100')?{data:[session,{...session,metadata:{vitocanvas_store:'other'}}]}:session};
+          };
+          const m=require('./server.js');
+          assert(m.ready);
+          assert.equal(m.unitPrice({audience:'Youth'},'XXS'),1800);
+          assert.equal(m.unitPrice({audience:'Queens'},'2XL'),2500);
+          assert.equal(m.unitPrice({audience:'Kings'},'XL'),2000);
+          assert.equal(m.paymentState({...session,status:'open'}),'unconfirmed');
+          assert.equal(m.paymentState({...session,payment_status:'unpaid'}),'unconfirmed');
+          assert(!m.ownSession({...session,livemode:true}));
+          const params=m.checkoutParams([]);
+          assert(params.get('success_url').includes('{CHECKOUT_SESSION_ID}'));
+          assert.equal(params.get('metadata[vitocanvas_store]'),'v1');
+          assert(/^VC-[0-9A-F]{16}$/.test(params.get('client_reference_id')));
+          (async()=>{
+            await new Promise(resolve=>m.server.listen(0,'127.0.0.1',resolve));
+            try{
+              const origin='http://127.0.0.1:'+m.server.address().port;
+              let r=await realFetch(origin+'/manage/orders');
+              assert.equal(r.status,401);
+              r=await realFetch(origin+'/manage/orders',{headers:{Authorization:'Basic '+Buffer.from('owner:wrong').toString('base64')}});
+              assert.equal(r.status,401);
+              r=await realFetch(origin+'/manage/orders',{headers:{Authorization:'Basic '+Buffer.from('owner:'+process.env.VITOCANVAS_ADMIN_PASSWORD).toString('base64')}});
+              assert.equal(r.status,200);let html=await r.text();
+              assert(html.includes('VC-1234567890ABCDEF'));assert(!html.includes('PRIVATE@example.com'));
+              const request={method:'POST',headers:{Origin:'https://example.com','Content-Type':'application/json'},body:JSON.stringify({sessionId:session.id})};
+              r=await realFetch(origin+'/api/order-status',request);
+              assert.equal(r.status,200);assert.deepEqual(await r.json(),{paymentStatus:'paid',reference:session.client_reference_id,mode:'test'});
+              r=await realFetch(origin+'/api/order-status',{...request,headers:{...request.headers,Origin:'https://wrong.example'}});
+              assert.equal(r.status,403);
+              r=await realFetch(origin+'/api/order-status',{...request,body:JSON.stringify({sessionId:'cs_live_mockorder123456'})});
+              assert.equal(r.status,400);
+              console.log('PASS: authenticated owner orders, privacy, verified test payment, cross-origin rejection, price tiers, live/test separation.');
+            }finally{m.server.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node test-orders.cjs
+          sha256sum VitoCanvas-Update.zip
+          gh release create v10.5.0 VitoCanvas-Update.zip --target "$GITHUB_SHA" --title 'VitoCanvas V10.5 - Secure Orders' --notes 'Stripe-confirmed checkout return status, private read-only recent orders dashboard, order references, apparel price regression checks. Stripe integration tested with simulated responses, no live payments. Owner password and checkout settings must be configured on the host. No customer accounts or private catalog in this release.' --latest
