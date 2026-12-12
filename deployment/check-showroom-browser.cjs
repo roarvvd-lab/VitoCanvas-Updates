@@ -20,10 +20,16 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const brandFiles=await evaluate("(async()=>{const files=['./brand/vitovision-approved.webp','./brand/little-roar-approved.webp'];return Promise.all(files.map(async p=>{const r=await fetch(p);return r.ok&&(r.headers.get('content-type')||'').includes('image/webp')}))})()");
  if(brandFiles.some(Boolean)){
   assert(brandFiles.every(Boolean),'Both approved logos must be published together');
-  await until("['companyLogo','companySidebarLogo','roarLogo'].every(id=>{const i=document.getElementById(id);return i&&!i.hidden&&i.naturalWidth>0&&getComputedStyle(i).objectFit==='contain'})");
+  await until("['companySidebarLogo','roarLogo'].every(id=>{const i=document.getElementById(id);return i&&!i.hidden&&i.naturalWidth>0&&getComputedStyle(i).objectFit==='contain'})");
   assert(await evaluate("document.getElementById('companyWordmark').hidden"));
   console.log('PASS: both approved brand assets loaded; original proportions preserved.');
  }else console.log('Brand positions ready; approved image files not yet present.');
+ assert.equal(await evaluate("document.querySelectorAll('header img').length"),1);
+ assert(await evaluate("document.querySelector('header img').classList.contains('dash-logo')"));
+ await until("['featuredApparel','featuredApparelSecond','featuredAccessory','featuredPrint','roarLogo'].every(id=>{const i=document.getElementById(id);return i&&!i.hidden&&i.naturalWidth>0})");
+ assert.equal(await evaluate("document.querySelectorAll('.showroom-panel').length"),4);
+ assert(await evaluate(`(async()=>{const c=await(await fetch('./catalog.json')).json();for(const [id,title,mode] of [['featuredApparel','Glossy Heart Emblem - Ruby Green and Silver','mock'],['featuredApparelSecond','Gamer Lyfe Retro Skateboarder Sunset','mock'],['featuredAccessory','03 Interlocking Hearts','art'],['featuredPrint','New Orleans Graffiti Skyline - Red Black and Silver','art']]){const m=c.items.find(x=>x.title===title),d=await(await fetch('./'+c.parts[m.part])).json(),p=d.items[m.index];if(document.getElementById(id).src!==(mode==='mock'?p.previews['#17181c']:p.art))return false}return true})()`));
+ console.log('PASS: only VitoCanvas logo in header; all four creative panels populated with original public artwork and merchandise.');
  assert.equal(await evaluate("Number(document.querySelector('#publicCount').textContent)"),134);
  let total=0;
  for(let page=0;page<30;page++){

@@ -62,6 +62,24 @@ function loadPart(i){
  }
  return partCache.get(i);
 }
+// Department display imagery uses the same watermarked public catalog assets.
+async function loadFeaturedVisual(id,title,mode){
+ const img=el(id);if(!img)return;
+ const row=rows.find(p=>p.title===title)||rows.find(p=>p.department==='Apparel');if(!row)return;
+ try{
+  const product=row.image?row:(await loadPart(row.part))[row.index];
+  if(!product||product.title!==row.title||product.collection!==row.collection||product.department!==row.department)throw Error('Featured product mismatch');
+  const source=mode==='mock'?(validPreview(product.previews?.['#17181c'])?product.previews['#17181c']:product.image):(validPreview(product.art)?product.art:product.image);
+  if(!validPreview(source))throw Error('Invalid featured preview');
+  img.onload=()=>{img.hidden=false};img.onerror=()=>{img.hidden=true};img.src=source;
+ }catch{img.hidden=true}
+}
+function populateShowroomVisuals(){
+ loadFeaturedVisual('featuredApparel','Glossy Heart Emblem - Ruby Green and Silver','mock');
+ loadFeaturedVisual('featuredApparelSecond','Gamer Lyfe Retro Skateboarder Sunset','mock');
+ loadFeaturedVisual('featuredAccessory','03 Interlocking Hearts','art');
+ loadFeaturedVisual('featuredPrint','New Orleans Graffiti Skyline - Red Black and Silver','art');
+}
 function attachImage(img,row,details){
  function display(p){
   if(!img.isConnected)return;
@@ -110,6 +128,6 @@ fetch('./catalog.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Catalo
   rows=v.items.map(p=>({title:p.title,collection:p.collection,department:p.department,image:p.image,price:p.price||''}));
  }
  department.replaceChildren(new Option('All departments',''));for(const d of [...new Set(rows.map(r=>r.department))].sort())department.add(new Option(d,d));refreshCollections();department.hidden=department.options.length<=2;
- displayLogo('companyLogo',v.logos?.vitovision);displayLogo('companySidebarLogo',v.logos?.vitovision);displayLogo('roarLogo',v.logos?.littleroar);el('filters').hidden=!rows.length;if(el('catalogViews'))el('catalogViews').hidden=!rows.length;publicSummary();render();
+ displayLogo('companySidebarLogo',v.logos?.vitovision);displayLogo('roarLogo',v.logos?.littleroar);el('filters').hidden=!rows.length;if(el('catalogViews'))el('catalogViews').hidden=!rows.length;publicSummary();render();populateShowroomVisuals();
 }).catch(()=>{el('status').textContent='The catalog is currently unavailable. Please visit again later.'});
 })();
