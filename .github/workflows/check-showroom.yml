@@ -57,23 +57,26 @@ jobs:
             tail -n 15 "$RUNNER_TEMP/showroom-server.log" >&2
             exit 1
           fi
-      - name: Check public Cloudflare catalog
+      - name: Verify live Cloudflare showroom and all three logos
         if: github.ref == 'refs/heads/main'
-        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
         run: |
+          set -euo pipefail
           url=https://vitocanvas-updates.roarvvd.workers.dev
-          for f in index.html showroom.js catalog.json; do
-            curl -fsSL --connect-timeout 10 --max-time 25 "$url/$f?verify=$GITHUB_SHA" -o "$RUNNER_TEMP/live-$f"
-            cmp "$RUNNER_TEMP/live-$f" "cloud-showroom/$f"
-          done
           part=$(python3 -c 'import json;print(json.load(open("cloud-showroom/catalog.json"))["parts"][0])')
-          curl -fsSL --connect-timeout 10 --max-time 25 "$url/$part?verify=$GITHUB_SHA" -o "$RUNNER_TEMP/live-first-part.json"
-          cmp "$RUNNER_TEMP/live-first-part.json" "cloud-showroom/$part"
-          echo 'PASS: Live HTML, JavaScript, catalog and first protected garment set byte-match production.'
-          python3 - <<'PY'
-          import json, pathlib, os
-          local=json.loads(pathlib.Path('cloud-showroom/catalog.json').read_text())
-          live=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'live-catalog.json').read_text())
-          assert local['items']==live['items'] and local['parts']==live['parts'], 'Cloudflare catalog does not match the committed catalog'
-          print('PASS: Cloudflare serves the exact current catalog manifest.')
-          PY
+          verify() {
+            local f="$1" out="$RUNNER_TEMP/live-${1//\//-}"
+            curl -fsSL --connect-timeout 5 --max-time 15 "$url/$f?verify=$GITHUB_SHA" -o "$out" &&
+              cmp -s "$out" "cloud-showroom/$f"
+          }
+          ready=0
+          for n in $(seq 1 18); do
+            if verify index.html && verify showroom.js && verify catalog.json && verify desktop-signature.css && verify vitocanvas-logo.webp && verify brand/vitovision-approved.webp && verify brand/little-roar-approved.webp && verify "$part"; then
+              ready=1
+              break
+            fi
+            sleep 8
+          done
+          test "$ready" -eq 1
+          echo 'PASS: Live HTML, JavaScript, stylesheet, catalog, all three approved logo assets, and first protected garment set match production byte-for-byte.'
