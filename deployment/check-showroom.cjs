@@ -29,6 +29,21 @@ for(const [i,file] of catalog.parts.entries()){
  }
 }
 assert.equal(ids.size,catalog.items.length);
+let fittedSets=0,fittedImages=0;
+for(const p of catalog.items){
+ for(const [place,file] of Object.entries(p.placementAssets||{})){
+  assert(p.printPlacements.includes(place));assert.match(file,/^placement-parts\/VC-[0-9]{3,}-(?:left-chest|right-chest|center-chest|full-front|full-back|sleeve)-[a-f0-9]{16}\.json$/);
+  const bytes=fs.readFileSync(path.join(root,file));assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex').slice(0,16),file.match(/([a-f0-9]{16})\.json$/)[1]);
+  const data=JSON.parse(bytes);for(const k of ['designId','title','collection'])assert.equal(data[k],p[k]);assert.equal(data.placement,place);
+  assert.equal(Object.keys(data.previews).length,12);
+  for(const jpeg of Object.values(data.previews)){assert.match(jpeg,/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/);const b=Buffer.from(jpeg.slice(23),'base64');assert(b[0]===255&&b[1]===216&&b.at(-2)===255&&b.at(-1)===217);fittedImages++}
+  fittedSets++;
+ }
+ assert.equal(p.placementPreviewVerified,!!p.printPlacements.length&&p.printPlacements.every(place=>!!p.placementAssets?.[place]));
+}
+assert(fittedSets>=29&&fittedImages===fittedSets*12);
+console.log('PASS: '+fittedSets+' fitted placement sets and '+fittedImages+' protected garment previews with exact content hashes.');
+
 assert(catalog.items.every(p=>Array.isArray(p.collectionPath)&&p.collectionPath[0]===p.collection));
 assert.equal(catalog.items.filter(p=>p.collectionPath[0]==='Idren Love'&&p.collectionPath[1]==='Egyptian').length,16);
 class Element{
