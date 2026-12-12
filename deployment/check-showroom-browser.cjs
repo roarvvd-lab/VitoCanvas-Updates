@@ -47,6 +47,20 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   await evaluate("document.querySelector('#next').click();true");
  }
  assert.equal(total,134);
+ await until("document.querySelectorAll('#collectionCards .collection-card').length===4&&Array.from(document.querySelectorAll('#collectionCards img')).every(i=>i.complete&&i.naturalWidth>0)");
+ assert(await evaluate("!document.querySelector('#collectionShowcase').hidden&&document.querySelector('#collectionShortcuts').textContent.includes('Egyptian (16)')&&document.querySelector('#collectionShortcuts').textContent.includes('Heart Emblems (16)')"));
+ assert(await evaluate("Array.from(document.querySelectorAll('#sidebarCollections .folder-select')).some(b=>b.textContent.includes('Egyptian'))"));
+ await evaluate("Array.from(document.querySelectorAll('#collectionCards .collection-card')).find(b=>b.dataset.folderKey==='Idren Love').click();true");
+ assert.equal(await evaluate("document.querySelectorAll('#collectionCards .collection-card').length"),9);
+ await evaluate("Array.from(document.querySelectorAll('#collectionCards .collection-card')).find(b=>b.dataset.folderKey==='path:'+JSON.stringify(['Idren Love','Egyptian'])).click();true");
+ assert.equal(await evaluate("document.querySelectorAll('#grid .product').length"),16);
+ assert.equal(await evaluate("document.querySelectorAll('#collectionCards .collection-card').length"),1);
+ await evaluate("document.querySelector('#collectionUp').click();true");
+ assert.equal(await evaluate("document.querySelectorAll('#collectionCards .collection-card').length"),9);
+ await evaluate("document.querySelector('#collectionUp').click();true");
+ assert.equal(await evaluate("document.querySelectorAll('#collectionCards .collection-card').length"),4);
+ console.log('PASS: visual directory and all subcollection shortcuts are visible on first load; brand, theme and parent navigation work.');
+
  await evaluate("document.querySelector('[data-collection-key=\\\"Idren Love\\\"]').click();true");
  assert.equal(await evaluate("document.querySelector('#status').textContent"),'96 products · browse only');
  await evaluate("document.querySelector('#collection').value='path:'+JSON.stringify(['Idren Love','Egyptian']);document.querySelector('#collection').onchange();true");

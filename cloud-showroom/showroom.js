@@ -10,7 +10,7 @@ if(shareDialog){
 let rows=[],page=0,parts=[],partCache=new Map();
 const department=document.createElement('select');department.setAttribute('aria-label','Department');department.id='department';el('filters').append(department);
 // Keep the brand as the stable product identity and store nested public folder names separately.
-const expandedFolders=new Set();
+const expandedFolders=new Set(['Idren Love','Gamer Lyfe']);
 function collectionPath(p){
  const v=p.collectionPath;
  return Array.isArray(v)&&v.length>=1&&v.length<=10&&v[0]===p.collection&&v.every(x=>typeof x==='string'&&x.trim()===x&&x.length>0&&x.length<=120&&!/[\\/]/.test(x)&&x!=='.'&&x!=='..')?v.slice():[p.collection];
@@ -45,7 +45,7 @@ function refreshCollections(){
  if(nodes.some(n=>pathKey(n.path)===current))el('collection').value=current;
 }
 function chooseFolder(path){
- department.value='';refreshCollections();el('collection').value=pathKey(path);el('search').value='';
+ department.value='';refreshCollections();el('collection').value=path.length?pathKey(path):'';el('search').value='';
  for(let i=1;i<path.length;i++)expandedFolders.add(pathKey(path.slice(0,i)));
  page=0;render();el('catalog')?.scrollIntoView({block:'start'});
 }
@@ -160,11 +160,46 @@ function attachImage(img,row,details){
  if(row.image){display(row);return}
  loadPart(row.part).then(items=>{let p=items[row.index];if(!p||p.title!==row.title||p.collection!==row.collection||p.department!==row.department)throw Error('Catalog item mismatch');display(p)}).catch(()=>{img.alt=row.title+' — preview unavailable'});
 }
+// Show the folder directory prominently in the catalog itself, independent of the sidebar.
+let directorySignature='';
+function renderCollectionDirectory(){
+ const panel=el('collectionShowcase'),host=el('collectionCards');if(!panel||!host)return;
+ const selected=getSelectedPath(),source=rows.filter(r=>!department.value||r.department===department.value);
+ const signature=JSON.stringify([selected,department.value]);if(directorySignature===signature)return;directorySignature=signature;
+ const tree=makeTree(source);let current=tree;for(const segment of selected){current=current.children.get(segment);if(!current)break;}
+ panel.hidden=!source.length;host.replaceChildren();const children=current?sortedChildren(current):[];
+ el('collectionShowcaseTitle').textContent=selected.length?selected.at(-1)+(children.length?' — sub-collections':' — designs'):'Explore apparel collections';
+ const up=el('collectionUp');up.hidden=!selected.length;up.onclick=()=>chooseFolder(selected.slice(0,-1));
+ host.hidden=!children.length;
+ function preview(img,row){
+  function apply(p){if(!img.isConnected||!p||p.title!==row.title||p.collection!==row.collection||p.department!==row.department)return;const src=validPreview(p.previews?.['#17181c'])?p.previews['#17181c']:p.image;if(validPreview(src))img.src=src}
+  if(row.image)apply(row);else loadPart(row.part).then(items=>apply(items[row.index])).catch(()=>{});
+ }
+ for(const child of children){
+  const card=document.createElement('button');card.type='button';card.className='collection-card';card.dataset.folderKey=pathKey(child.path);
+  card.setAttribute('aria-label','Browse '+child.path.join(' / ')+', '+child.count+' designs');
+  const sample=source.find(r=>prefixMatch(collectionPath(r),child.path));
+  const img=document.createElement('img');img.alt=sample?sample.title+' — collection preview':'';img.decoding='async';card.append(img);
+  const name=document.createElement('strong');name.textContent=child.name;
+  const count=document.createElement('small');count.textContent=child.count+' designs'+(child.children.size?' · '+child.children.size+' sub-collections':'');
+  const arrow=document.createElement('span');arrow.className='folder-card-arrow';arrow.textContent=child.children.size?'Open collection →':'Browse designs →';
+  card.append(name,count,arrow);card.onclick=()=>chooseFolder(child.path);host.append(card);if(sample)preview(img,sample);
+ }
+ // On the first page, expose the actual subfolder names without requiring any click.
+ const shortcuts=el('collectionShortcuts');if(!shortcuts)return;shortcuts.replaceChildren();shortcuts.hidden=selected.length>0;
+ if(!selected.length)for(const brand of children.filter(n=>n.children.size)){
+  const group=document.createElement('div');group.className='collection-shortcut-group';
+  const label=document.createElement('strong');label.textContent=brand.name+' sub-collections';group.append(label);
+  const buttons=document.createElement('div');buttons.className='collection-shortcut-buttons';
+  for(const child of sortedChildren(brand)){const b=document.createElement('button');b.type='button';b.dataset.folderKey=pathKey(child.path);b.textContent=child.name+' ('+child.count+')';b.onclick=()=>chooseFolder(child.path);buttons.append(b)}
+  group.append(buttons);shortcuts.append(group);
+ }
+}
 function render(){
  const q=el('search').value.trim().toLowerCase(),c=getSelectedPath();
  const list=rows.filter(r=>(!department.value||r.department===department.value)&&prefixMatch(collectionPath(r),c)&&(!q||(r.title+' '+collectionPath(r).join(' ')+' '+r.department).toLowerCase().includes(q)));
  const max=Math.max(1,Math.ceil(list.length/24));page=Math.min(page,max-1);
- updateSidebar();el('grid').replaceChildren();
+ updateSidebar();renderCollectionDirectory();el('grid').replaceChildren();
  for(const r of list.slice(page*24,(page+1)*24)){
   const tile=document.createElement('article');tile.className='product';
   const img=document.createElement('img');img.alt=r.title+' — protected preview';img.loading='lazy';img.decoding='async';
