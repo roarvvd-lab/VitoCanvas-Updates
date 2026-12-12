@@ -117,14 +117,14 @@ jobs:
           verify_homepage() {
             curl -fsSL --connect-timeout 5 --max-time 15 "$url/" -o "$RUNNER_TEMP/live-homepage.html" &&
               cmp -s "$RUNNER_TEMP/live-homepage.html" cloud-showroom/index.html &&
-              curl -fsSL --connect-timeout 5 --max-time 15 "$url/showroom.js?v=20261212-auto-placement-6" -o "$RUNNER_TEMP/live-directory.js" &&
+              curl -fsSL --connect-timeout 5 --max-time 15 "$url/showroom.js?v=20261212-fitted-7" -o "$RUNNER_TEMP/live-directory.js" &&
               cmp -s "$RUNNER_TEMP/live-directory.js" cloud-showroom/showroom.js &&
               curl -fsSL --connect-timeout 5 --max-time 15 "$url/catalog.json" -o "$RUNNER_TEMP/live-directory-catalog.json" &&
               cmp -s "$RUNNER_TEMP/live-directory-catalog.json" cloud-showroom/catalog.json
           }
           ready=0
           for n in $(seq 1 18); do
-            if verify_homepage && verify index.html && verify showroom.js && verify catalog.json && verify desktop-signature.css && verify flagship.css && verify vitocanvas-logo.webp && verify brand/vitovision-approved.webp && verify brand/little-roar-approved.webp && verify showroom-qr.svg && verify "$part"; then
+            if verify_homepage && verify index.html && verify showroom.js && verify catalog.json && verify desktop-signature.css && verify flagship.css && verify vitocanvas-logo.webp && verify brand/vitovision-approved.webp && verify brand/little-roar-approved.webp && verify showroom-qr.svg && verify "$part" && verify "placement-parts/VC-020-center-chest-bdf32f94b258c03a.json" && verify "placement-parts/VC-109-left-chest-c18707a02046695c.json"; then
               ready=1
               break
             fi
