@@ -13,7 +13,9 @@ const placementsOf=p=>Array.isArray(p.printPlacements)?[...new Set(p.printPlacem
 const placementOf=p=>placementsOf(p)[0]||'unassigned';
 const placementFilter=()=>el('printPlacementFilter')?.value||'';
 const placementMatches=p=>!placementFilter()||(placementFilter()==='unassigned'?!placementsOf(p).length:placementsOf(p).includes(placementFilter()));
-const placementMeta=p=>({designId:typeof p.designId==='string'?p.designId:'',printPlacement:placementOf(p),printPlacements:placementsOf(p),matchingDesignId:typeof p.matchingDesignId==='string'?p.matchingDesignId:null,placementPreviewVerified:p.placementPreviewVerified===true});
+const assetPath=(p,v)=>{const a=p.placementAssets?.[v];return typeof a==='string'&&/^placement-parts\/VC-[0-9]{3,}-(?:left-chest|right-chest|center-chest|full-front|full-back|sleeve)-[a-f0-9]{16}\.json$/.test(a)&&a.startsWith('placement-parts/'+p.designId+'-'+v+'-')?a:''};
+const preferredPlacement=p=>placementsOf(p).includes(placementFilter())?placementFilter():placementsOf(p)[0]||'';
+const placementMeta=p=>({placementAssets:Object.fromEntries(placementsOf(p).filter(v=>assetPath(p,v)).map(v=>[v,assetPath(p,v)])),designId:typeof p.designId==='string'?p.designId:'',printPlacement:placementOf(p),printPlacements:placementsOf(p),matchingDesignId:typeof p.matchingDesignId==='string'?p.matchingDesignId:null,placementPreviewVerified:p.placementPreviewVerified===true});
 
 // Native selects remain the source of truth; the accessible dialog provides a richer visual picker.
 let activePicker=null;
@@ -157,18 +159,18 @@ if(el('catalogMock'))el('catalogMock').onclick=()=>setCatalogMode('mock');if(el(
 const palette=[['Black','#17181c'],['White','#f4f3ed'],['Silver','#8b8d91'],['Charcoal','#414248'],['Red','#ba2634'],['Burgundy','#74283e'],['Blue','#2456b1'],['Navy','#25334d'],['Green','#265740'],['Purple','#633a82'],['Tan','#c3a88b'],['Gold','#d8a52a']];
 function validPreview(src){return typeof src==='string'&&src.length<=400023&&jpeg.test(src)}
 async function inspect(row,fromCard=false,selectedColor=''){
- if(!el('publicInspector'))return;if(fromCard&&el('homeView')){setFoldersVisible(false);navigate('catalog',{scroll:false});showPreview()}const ticket=++inspectionTicket;inspected=null;
+ if(!el('publicInspector'))return;if(fromCard&&el('homeView')){setFoldersVisible(false);navigate('catalog',{scroll:false});showPreview()}const ticket=++inspectionTicket;inspected=null;placementTicket++;inspectorRow=row;inspectorPlacement=preferredPlacement(row);inspectorFitted=null;drawPlacementOptions();
  el('inspectorName').textContent=row.title;el('inspectorInfo').textContent=collectionPath(row).join(' / ')+' · '+row.department;el('inspectorNote').textContent='Loading protected preview…';el('inspectorImage').hidden=true;el('inspectorViews').hidden=true;el('inspectorColors').hidden=true;const placementLabel=el('inspectorPlacement'),matchButton=el('matchingArtwork');if(placementLabel){placementLabel.hidden=row.department!=='Apparel';placementLabel.textContent=(placementsOf(row).map(v=>printPlacements[v]).join(' • ')||printPlacements.unassigned)+(placementsOf(row).length&&!row.placementPreviewVerified?' · available placements; mockups not yet updated':'')}if(matchButton){const match=rows.find(p=>p.designId===row.matchingDesignId&&p.matchingDesignId===row.designId&&p.collection===row.collection&&p!==row);matchButton.hidden=!match;matchButton.onclick=match?()=>{chooseFolder(collectionPath(match));setFoldersVisible(false);inspect(match,true)}:null}
- try{const item=row.image?row:(await loadPart(row.part))[row.index];if(ticket!==inspectionTicket)return;if(!item||item.title!==row.title||item.collection!==row.collection||item.department!==row.department)throw Error('Catalog item mismatch');inspected=item;inspectedKey=rowKey(row);previewMode=palette.some(([,c])=>validPreview(item.previews?.[c]))?catalogMode:'art';previewColor=selectedColor;drawInspector();if(fromCard&&!el('homeView')&&typeof matchMedia==='function'&&matchMedia('(max-width:1049px)').matches)el('publicInspector').scrollIntoView({block:'start'});}catch{if(ticket===inspectionTicket)el('inspectorNote').textContent='Preview unavailable.'}
+ try{const item=row.image?row:(await loadPart(row.part))[row.index];if(ticket!==inspectionTicket)return;if(!item||item.title!==row.title||item.collection!==row.collection||item.department!==row.department)throw Error('Catalog item mismatch');inspected=item;inspectedKey=rowKey(row);previewMode=palette.some(([,c])=>validPreview(item.previews?.[c]))?catalogMode:'art';previewColor=selectedColor;drawInspector();if(inspectorPlacement&&assetPath(row,inspectorPlacement)&&previewMode==='mock')choosePrintPosition(inspectorPlacement);if(fromCard&&!el('homeView')&&typeof matchMedia==='function'&&matchMedia('(max-width:1049px)').matches)el('publicInspector').scrollIntoView({block:'start'});}catch{if(ticket===inspectionTicket)el('inspectorNote').textContent='Preview unavailable.'}
 }
 function drawInspector(){
- if(!inspected)return;const item=inspected,variants=palette.filter(([,c])=>validPreview(item.previews?.[c]));const hasMock=variants.length>0;
+ if(!inspected)return;const item=inspected,activePreviews=inspectorFitted||item.previews,variants=palette.filter(([,c])=>validPreview(activePreviews?.[c]));drawPlacementOptions();const hasMock=variants.length>0;
  const art=validPreview(item.art)?item.art:item.image;
  if(!hasMock)previewMode='art';if(!variants.some(([,c])=>c===previewColor))previewColor=variants[0]?.[1]||'';
- const image=el('inspectorImage');image.src=previewMode==='mock'?item.previews[previewColor]:art;image.alt=item.title+' · protected '+(previewMode==='mock'?'mockup':'preview');image.hidden=false;
+ const image=el('inspectorImage');image.src=previewMode==='mock'?activePreviews[previewColor]:art;image.alt=item.title+' · protected '+(previewMode==='mock'?'mockup':'preview');image.hidden=false;
  el('inspectorViews').hidden=!hasMock;el('viewArt').setAttribute('aria-pressed',String(previewMode==='art'));el('viewMock').setAttribute('aria-pressed',String(previewMode==='mock'));
  const colors=el('inspectorColors');colors.replaceChildren();colors.hidden=previewMode!=='mock';for(const [name,c] of variants){const b=document.createElement('button');b.type='button';b.className='swatch'+(c===previewColor?' selected':'');b.style.backgroundColor=c;b.title=name;b.setAttribute('aria-label',name);b.setAttribute('aria-pressed',String(c===previewColor));b.onclick=()=>{previewColor=c;drawInspector()};colors.append(b)}
- el('inspectorNote').textContent=hasMock?'Protected merchandise preview · '+(previewMode==='mock'?(variants.find(([,c])=>c===previewColor)?.[0]||''):'Artwork'):'Protected catalog preview · additional garment views have not been published.';
+ el('inspectorNote').textContent=previewMode==='mock'&&inspectorPlacement?(inspectorFitted?printPlacements[inspectorPlacement]+' · fitted protected mockup':printPlacements[inspectorPlacement]+' · corrected mockup not published; showing existing preview'):hasMock?'Protected merchandise preview · '+(previewMode==='mock'?(variants.find(([,c])=>c===previewColor)?.[0]||''):'Artwork'):'Protected catalog preview · additional garment views have not been published.';
 }
 if(el('viewArt'))el('viewArt').onclick=()=>{previewMode='art';drawInspector()};if(el('viewMock'))el('viewMock').onclick=()=>{previewMode='mock';drawInspector()};
 if(el('topAll'))el('topAll').onclick=()=>{if(!el('homeView'))el('sidebarAll')?.onclick()};
@@ -189,6 +191,21 @@ function displayLogo(id,src){
  img.onerror=()=>{if(img.dataset.brandFallback!=='1'&&typeof src==='string'&&src.length<=600000&&/^data:image\/(?:png|webp);base64,[A-Za-z0-9+/=]+$/.test(src)){img.dataset.brandFallback='1';img.src=src;return}img.hidden=true;if(id==='companySidebarLogo'&&el('companyWordmark'))el('companyWordmark').hidden=false};
  if(approvedPaths[id])img.src=approvedPaths[id];else if(typeof src==='string'&&src.length<=600000&&/^data:image\/(?:png|webp);base64,[A-Za-z0-9+/=]+$/.test(src))img.src=src;
 }
+const fittedCache=new Map();
+async function loadFitted(row,place){
+ const path=assetPath(row,place);if(!path)return null;
+ if(!fittedCache.has(path)){const promise=fetch('./'+path,{cache:'force-cache'}).then(r=>{if(!r.ok)throw Error('Fitted preview unavailable');return r.json()}).then(p=>{if(p.designId!==row.designId||p.title!==row.title||p.collection!==row.collection||p.placement!==place||!palette.every(([,c])=>validPreview(p.previews?.[c])))throw Error('Fitted preview identity mismatch');return p.previews});fittedCache.set(path,promise);promise.catch(()=>fittedCache.delete(path));while(fittedCache.size>20)fittedCache.delete(fittedCache.keys().next().value)}
+ return fittedCache.get(path);
+}
+let inspectorRow=null,inspectorPlacement='',inspectorFitted=null,placementTicket=0;
+async function choosePrintPosition(place){
+ const row=inspectorRow;if(!row||!placementsOf(row).includes(place))return;const revision=++placementTicket;inspectorPlacement=place;inspectorFitted=null;previewMode='mock';drawInspector();
+ try{const fitted=await loadFitted(row,place);if(revision!==placementTicket||inspectorRow!==row)return;inspectorFitted=fitted;drawInspector()}catch{if(revision===placementTicket&&inspectorRow===row){inspectorFitted=null;drawInspector()}}
+}
+function drawPlacementOptions(){
+ const host=el('placementOptions');if(!host||!inspectorRow)return;host.replaceChildren();host.hidden=!placementsOf(inspectorRow).length;
+ for(const place of placementsOf(inspectorRow)){const b=document.createElement('button');b.type='button';b.textContent=printPlacements[place]+(assetPath(inspectorRow,place)?'':' · pending');b.setAttribute('aria-pressed',String(inspectorPlacement===place));b.onclick=()=>choosePrintPosition(place);host.append(b)}
+}
 function loadPart(i){
  if(!partCache.has(i)){
   const promise=fetch('./'+parts[i],{cache:'force-cache'}).then(r=>{if(!r.ok)throw Error('Image section unavailable');return r.json()}).then(v=>{if(!Array.isArray(v.items)||v.items.length>20||!v.items.every(valid))throw Error('Invalid image section');return v.items});
@@ -204,7 +221,7 @@ async function loadFeaturedVisual(id,title,mode){
  try{
   const product=row.image?row:(await loadPart(row.part))[row.index];
   if(!product||product.title!==row.title||product.collection!==row.collection||product.department!==row.department)throw Error('Featured product mismatch');
-  const source=mode==='mock'?(validPreview(product.previews?.['#17181c'])?product.previews['#17181c']:product.image):(validPreview(product.art)?product.art:product.image);
+  let fitted=null;if(mode==='mock'){try{fitted=await loadFitted(row,placementsOf(row)[0]||'')}catch{}}const source=mode==='mock'?(fitted?.['#17181c']||(validPreview(product.previews?.['#17181c'])?product.previews['#17181c']:product.image)):(validPreview(product.art)?product.art:product.image);
   if(!validPreview(source))throw Error('Invalid featured preview');
   img.onload=()=>{img.hidden=false};img.onerror=()=>{img.hidden=true};img.src=source;
  }catch{img.hidden=true}
@@ -253,7 +270,8 @@ function populateFlagship(){
  for(const link of document.querySelectorAll('[data-home-browse]'))link.onclick=e=>{e.preventDefault();const name=link.dataset.homeBrowse;chooseFolder(name?[name]:[])};
 }
 function attachImage(img,row,details){
- function display(p){
+ async function display(p){
+  const place=preferredPlacement(row);if(catalogMode==='mock'&&place&&assetPath(row,place)){try{const fitted=await loadFitted(row,place);if(fitted)p={...p,previews:fitted}}catch{}}
   if(!img.isConnected)return;
   const colors=palette.filter(([,c])=>validPreview(p.previews?.[c]));
   img.src=catalogMode==='art'&&validPreview(p.art)?p.art:(colors.length?p.previews[colors[0][1]]:p.image);
@@ -270,8 +288,8 @@ function attachImage(img,row,details){
   details.append(label,swatches);
   const media=img.parentElement;if(media)media.onclick=()=>inspect(row,true,activeColor);
  }
- if(row.image){display(row);return}
- loadPart(row.part).then(items=>{let p=items[row.index];if(!p||p.title!==row.title||p.collection!==row.collection||p.department!==row.department)throw Error('Catalog item mismatch');display(p)}).catch(()=>{img.alt=row.title+' — preview unavailable'});
+ if(row.image){display(row).catch(()=>{});return}
+ loadPart(row.part).then(items=>{let p=items[row.index];if(!p||p.title!==row.title||p.collection!==row.collection||p.department!==row.department)throw Error('Catalog item mismatch');return display(p)}).catch(()=>{img.alt=row.title+' — preview unavailable'});
 }
 // Show the folder directory prominently in the catalog itself, independent of the sidebar.
 let directorySignature='';
