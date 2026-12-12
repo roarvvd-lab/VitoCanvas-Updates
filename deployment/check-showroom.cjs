@@ -1,0 +1,58 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const root=path.resolve(__dirname,'../cloud-showroom');
+const script=fs.readFileSync(path.join(root,'showroom.js'),'utf8');
+new vm.Script(script);
+const catalog=JSON.parse(fs.readFileSync(path.join(root,'catalog.json'),'utf8'));
+assert.equal(catalog.mode,'browse-only');
+const ids=new Set();
+for(const [i,file] of catalog.parts.entries()){
+ assert.match(file,/^catalog-parts\/[a-f0-9]{8}-[0-9]{2}\.json$/);
+ const entries=JSON.parse(fs.readFileSync(path.join(root,file),'utf8')).items;
+ assert(entries.length<=20);
+ for(const [index,entry] of entries.entries()){
+  const meta=catalog.items.find(p=>p.part===i&&p.index===index);
+  assert(meta,'Unreferenced image');
+  for(const key of ['title','collection','department'])assert.equal(entry[key],meta[key]);
+  assert.match(entry.image,/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/);
+  assert(entry.image.length<=400023);
+  const bytes=Buffer.from(entry.image.slice(23),'base64');
+  assert(bytes[0]===255&&bytes[1]===216&&bytes.at(-2)===255&&bytes.at(-1)===217,'Invalid JPEG framing');
+  ids.add(i+':'+index);
+ }
+}
+assert.equal(ids.size,catalog.items.length);
+class Element{
+ constructor(){this.children=[];this.value='';this.hidden=false;this.isConnected=true;this.disabled=false;this.textContent='';}
+ append(...v){this.children.push(...v)}
+ add(v){this.append(v)}
+ replaceChildren(...v){this.children=v;this.value=v[0]?.value||''}
+ setAttribute(){}
+ removeAttribute(k){delete this[k]}
+ get options(){return this.children}
+}
+async function exercise(data){
+ const nodes=Object.fromEntries(['filters','collection','search','grid','status','page','prev','next','pages','companyLogo','roarLogo'].map(k=>[k,new Element()]));
+ const fetch=async url=>({ok:true,json:async()=>url==='./catalog.json'?data:JSON.parse(fs.readFileSync(path.join(root,url),'utf8'))});
+ const document={getElementById:k=>nodes[k],createElement:()=>new Element()};
+ function Option(text,value){this.text=text;this.value=value}
+ vm.runInNewContext(script,{document,fetch,Option});
+ await new Promise(r=>setImmediate(r));
+ const dept=nodes.filters.children[0];
+ assert.equal(nodes.grid.children.length,Math.min(24,data.items.length));
+ assert.equal(dept.hidden,new Set(data.items.map(p=>p.department)).size<=1);
+ const first=data.items[0].collection;
+ nodes.collection.value=first;nodes.collection.onchange();
+ assert.equal(nodes.grid.children.length,Math.min(24,data.items.filter(p=>p.collection===first).length));
+ nodes.search.value='no-match-57ed0';nodes.search.oninput();
+ assert.equal(nodes.grid.children.length,0);
+ assert.match(nodes.status.textContent,/No matching/);
+ nodes.search.value='';nodes.collection.value='';nodes.search.oninput();
+ if(data.items.length>24){nodes.next.onclick();assert.match(nodes.page.textContent,/^2 \/ /);nodes.prev.onclick();}
+ if(!dept.hidden){dept.value='Books';dept.onchange();assert.equal(nodes.grid.children.length,1);assert.equal(nodes.collection.options.length,2);}
+ await new Promise(r=>setImmediate(r));
+}
+(async()=>{await exercise(catalog);await exercise({format:1,mode:'browse-only',items:[{title:'Example apparel',collection:'Apparel test',department:'Apparel',image:'data:image/jpeg;base64,AA=='},{title:'Example book',collection:'Book test',department:'Books',image:'data:image/jpeg;base64,AA=='}]});console.log('PASS: syntax, catalog references, JPEG framing, pagination, search and department filtering (simulated DOM).');})().catch(e=>{console.error(e);process.exitCode=1});
