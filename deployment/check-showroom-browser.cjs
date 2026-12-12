@@ -158,7 +158,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  await evaluate("history.back();true");
  await until("!document.querySelector('#catalogView').hidden");
  assert(await evaluate("document.documentElement.scrollWidth<=innerWidth+2"),'Mobile horizontal overflow');
- console.log('PASS: separate destinations, persistent mobile navigation, quick browsing, accessible touch preview and browser Back.');
+ await evaluate("document.querySelector('#browseAllQuick').click();true");
+ const placementCount=await evaluate("(async()=>{const c=await(await fetch('./catalog.json')).json();return c.items.filter(p=>p.printPlacement==='unassigned').length})()");
+ await evaluate("document.querySelector('#printPlacementFilter').value='unassigned';document.querySelector('#printPlacementFilter').dispatchEvent(new Event('change'));true");
+ assert.equal(await evaluate("document.querySelectorAll('#grid .product').length"),Math.min(24,placementCount));
+ await evaluate("document.querySelector('#printPlacementFilter').value='';document.querySelector('#printPlacementFilter').dispatchEvent(new Event('change'));true");
+ console.log('PASS: print placement filter, separate destinations, persistent mobile navigation, quick browsing, accessible touch preview and browser Back.');
  assert(await evaluate("!document.querySelector('input[type=file],#owner,#studio,#purchase,#checkout')"),'Private controls exposed');
  console.log('PASS: original logo/style loaded, all 134 previews decoded, sidebar and inspector operational, 12 garment swatches, mockup and artwork views, tablet/mobile inspector, centered inset preview geometry, actual garment JPEG and artwork source equality, no private controls.');
  }finally{ws.close()}
