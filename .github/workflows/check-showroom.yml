@@ -43,8 +43,29 @@ jobs:
           set -euo pipefail
           python3 -m http.server 8765 --bind 127.0.0.1 --directory cloud-showroom > "$RUNNER_TEMP/showroom-server.log" 2>&1 &
           server=$!
+          for n in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/catalog.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8765/catalog.json -o /dev/null
           chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
           "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir="$RUNNER_TEMP/showroom-browser" http://127.0.0.1:8765/ > "$RUNNER_TEMP/showroom-browser.log" 2>&1 &
           browser=$!
           trap 'kill "$server" "$browser" 2>/dev/null || true' EXIT
-          node deployment/check-showroom-browser.cjs "$RUNNER_TEMP/showroom-browser"
+          if ! node deployment/check-showroom-browser.cjs "$RUNNER_TEMP/showroom-browser"; then
+            tail -n 40 "$RUNNER_TEMP/showroom-browser.log" >&2
+            tail -n 15 "$RUNNER_TEMP/showroom-server.log" >&2
+            exit 1
+          fi
+      - name: Check public Cloudflare catalog
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: |
+          curl -fsSL --connect-timeout 10 --max-time 25 https://vitocanvas-updates.roarvvd.workers.dev/catalog.json -o "$RUNNER_TEMP/live-catalog.json"
+          python3 - <<'PY'
+          import json, pathlib, os
+          local=json.loads(pathlib.Path('cloud-showroom/catalog.json').read_text())
+          live=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'live-catalog.json').read_text())
+          assert local['items']==live['items'] and local['parts']==live['parts'], 'Cloudflare catalog does not match the committed catalog'
+          print('PASS: Cloudflare serves the exact current catalog manifest.')
+          PY
