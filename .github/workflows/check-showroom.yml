@@ -16,6 +16,22 @@ jobs:
         with:
           node-version: '22'
       - run: node deployment/check-showroom.cjs
+      - name: Check locked ratio geometry
+        run: |
+          python3 - <<'PY'
+          import runpy
+          check=runpy.run_path('deployment/import-fitted-mockups.py')['geometry']
+          for w,h in [(901,403),(403,901),(503,503),(12,8)]:
+              for mw,mh in [(89.6,81.2),(168,89.6)]:
+                  k=min(1,mw/w,mh/h)
+                  g={'sourceBounds':[w,h],'zone':[280,180,mw,mh],'fit':[w*k,h*k],'scale':k}
+                  check(g)
+                  bad={**g,'fit':[w*k,h*k*0.9]}
+                  try:check(bad)
+                  except ValueError:pass
+                  else:raise AssertionError('Stretched geometry accepted')
+          print('PASS: aspect ratio and print bounds enforced; distortion rejected.')
+          PY
       - name: Validate owner assignment import without modifying production
         run: |
           python3 - <<'PY'
@@ -101,7 +117,7 @@ jobs:
           verify_homepage() {
             curl -fsSL --connect-timeout 5 --max-time 15 "$url/" -o "$RUNNER_TEMP/live-homepage.html" &&
               cmp -s "$RUNNER_TEMP/live-homepage.html" cloud-showroom/index.html &&
-              curl -fsSL --connect-timeout 5 --max-time 15 "$url/showroom.js?v=20261212-multi-placement-5" -o "$RUNNER_TEMP/live-directory.js" &&
+              curl -fsSL --connect-timeout 5 --max-time 15 "$url/showroom.js?v=20261212-auto-placement-6" -o "$RUNNER_TEMP/live-directory.js" &&
               cmp -s "$RUNNER_TEMP/live-directory.js" cloud-showroom/showroom.js &&
               curl -fsSL --connect-timeout 5 --max-time 15 "$url/catalog.json" -o "$RUNNER_TEMP/live-directory-catalog.json" &&
               cmp -s "$RUNNER_TEMP/live-directory-catalog.json" cloud-showroom/catalog.json
