@@ -72,7 +72,7 @@ jobs:
           }
           ready=0
           for n in $(seq 1 18); do
-            if verify index.html && verify showroom.js && verify catalog.json && verify desktop-signature.css && verify vitocanvas-logo.webp && verify brand/vitovision-approved.webp && verify brand/little-roar-approved.webp && verify "$part"; then
+            if verify index.html && verify showroom.js && verify catalog.json && verify desktop-signature.css && verify vitocanvas-logo.webp && verify brand/vitovision-approved.webp && verify brand/little-roar-approved.webp && verify showroom-qr.svg && verify "$part"; then
               ready=1
               break
             fi
