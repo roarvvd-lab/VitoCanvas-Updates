@@ -17,6 +17,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  await until("document.querySelectorAll('#grid .product').length>0 && document.querySelector('.dash-logo').naturalWidth>0");
  assert(await evaluate("!!document.querySelector('link[href=\"./desktop-signature.css\"]').sheet"));
+ const brandFiles=await evaluate("(async()=>{const files=['./brand/vitovision-approved.webp','./brand/little-roar-approved.webp'];return Promise.all(files.map(async p=>{const r=await fetch(p);return r.ok&&(r.headers.get('content-type')||'').includes('image/webp')}))})()");
+ if(brandFiles.some(Boolean)){
+  assert(brandFiles.every(Boolean),'Both approved logos must be published together');
+  await until("['companyLogo','companySidebarLogo','roarLogo'].every(id=>{const i=document.getElementById(id);return i&&!i.hidden&&i.naturalWidth>0&&getComputedStyle(i).objectFit==='contain'})");
+  assert(await evaluate("document.getElementById('companyWordmark').hidden"));
+  console.log('PASS: both approved brand assets loaded; original proportions preserved.');
+ }else console.log('Brand positions ready; approved image files not yet present.');
  assert.equal(await evaluate("Number(document.querySelector('#publicCount').textContent)"),134);
  let total=0;
  for(let page=0;page<30;page++){
