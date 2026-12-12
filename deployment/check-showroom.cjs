@@ -25,6 +25,8 @@ for(const [i,file] of catalog.parts.entries()){
  }
 }
 assert.equal(ids.size,catalog.items.length);
+assert(catalog.items.every(p=>Array.isArray(p.collectionPath)&&p.collectionPath[0]===p.collection));
+assert.equal(catalog.items.filter(p=>p.collectionPath[0]==='Idren Love'&&p.collectionPath[1]==='Egyptian').length,16);
 class Element{
  constructor(){this.children=[];this.value='';this.hidden=false;this.isConnected=true;this.disabled=false;this.textContent='';}
  append(...v){this.children.push(...v)}
