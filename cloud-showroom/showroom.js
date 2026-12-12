@@ -139,6 +139,43 @@ function populateShowroomVisuals(){
  loadFeaturedVisual('featuredAccessory','03 Interlocking Hearts','art');
  loadFeaturedVisual('featuredPrint','New Orleans Graffiti Skyline - Red Black and Silver','art');
 }
+// Editorial features are composed exclusively from the existing protected public artwork.
+function populateFlagship(){
+ if(!el('heroMain'))return;
+ const editions=[
+  {category:'IDREN LOVE / SIGNATURE',name:'Art with identity.',art:'Glossy Heart Emblem - Ruby Green and Silver',mock:'Glossy Heart Emblem - Ruby Green and Silver'},
+  {category:'GAMER LYFE / STREETWEAR',name:'Play your own game.',art:'Cyberpunk Gamer Lyfe Emblem 4',mock:'Gamer Lyfe Retro Skateboarder Sunset'},
+  {category:'NEW ORLEANS / CULTURE',name:'The rhythm of a city.',art:'New Orleans Graffiti Skyline - Red Black and Silver',mock:'New Orleans Second Line Celebration'}
+ ];
+ const find=title=>rows.find(r=>r.title===title);
+ let slide=0,revision=0,timer=null,paused=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const read=async(row,mode)=>{
+  if(!row)return null;
+  const p=row.image?row:(await loadPart(row.part))[row.index];
+  if(!p||p.title!==row.title||p.collection!==row.collection||p.department!==row.department)return null;
+  const src=mode==='art'&&validPreview(p.art)?p.art:validPreview(p.previews?.['#17181c'])?p.previews['#17181c']:p.image;
+  return validPreview(src)?src:null;
+ };
+ async function show(i){
+  slide=(i+editions.length)%editions.length;const id=++revision,e=editions[slide];
+  try{const [a,b]=await Promise.all([read(find(e.art),'art'),read(find(e.mock),'mock')]);if(id!==revision||!a||!b)return;
+   el('heroMain').src=a;el('heroMain').alt=e.art+' — protected artwork';el('heroSide').src=b;el('heroSide').alt=e.mock+' — protected garment mockup';
+   el('heroEdition').textContent=String(slide+1).padStart(2,'0')+' / '+String(editions.length).padStart(2,'0');el('heroCategory').textContent=e.category;el('heroName').textContent=e.name;
+  }catch{}
+ }
+ function resetTimer(){if(timer!==null)clearInterval(timer);timer=null;if(!paused)timer=setInterval(()=>{if(!document.hidden)show(slide+1)},9000)}
+ function pauseState(){el('heroToggle').textContent=paused?'▶':'Ⅱ';el('heroToggle').setAttribute('aria-pressed',String(paused));el('heroToggle').setAttribute('aria-label',paused?'Play slideshow':'Pause slideshow');resetTimer()}
+ el('heroPrev').onclick=()=>{show(slide-1);resetTimer()};el('heroNext').onclick=()=>{show(slide+1);resetTimer()};el('heroToggle').onclick=()=>{paused=!paused;pauseState()};show(0);pauseState();
+ for(const [id,title,mode] of [['idrenFeatureArt','03 Interlocking Hearts','art'],['idrenFeatureShirt','Glossy Heart Emblem - Ruby Green and Silver','mock'],['gamerFeatureArt','Cyberpunk Gamer Lyfe Emblem 4','art'],['gamerFeatureShirt','Gamer Lyfe Retro Skateboarder Sunset','mock']])loadFeaturedVisual(id,title,mode);
+ const host=el('homeFeatured');for(const title of ['Glossy Heart Emblem - Ruby Green and Silver','Gamer Lyfe Retro Skateboarder Sunset','01 Ankh Script Red Green','New Orleans Second Line Celebration']){
+  const row=find(title);if(!row)continue;const card=document.createElement('button');card.type='button';card.className='featured-work';
+  const img=document.createElement('img');img.alt=title+' — protected mockup';img.loading='lazy';
+  const label=document.createElement('strong');label.textContent=title;const brand=document.createElement('small');brand.textContent=collectionPath(row).join(' / ');
+  card.append(img,label,brand);host.append(card);read(row,'mock').then(src=>{if(src)img.src=src}).catch(()=>{});
+  card.onclick=()=>{chooseFolder(collectionPath(row));inspect(row,true)};
+ }
+ for(const link of document.querySelectorAll('[data-home-browse]'))link.onclick=e=>{e.preventDefault();const name=link.dataset.homeBrowse;chooseFolder(name?[name]:[])};
+}
 function attachImage(img,row,details){
  function display(p){
   if(!img.isConnected)return;
@@ -223,6 +260,6 @@ fetch('./catalog.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Catalo
   rows=v.items.map(p=>({title:p.title,collection:p.collection,collectionPath:collectionPath(p),department:p.department,image:p.image,price:p.price||''}));
  }
  department.replaceChildren(new Option('All departments',''));for(const d of [...new Set(rows.map(r=>r.department))].sort())department.add(new Option(d,d));refreshCollections();department.hidden=department.options.length<=2;
- displayLogo('companySidebarLogo',v.logos?.vitovision);displayLogo('roarLogo',v.logos?.littleroar);el('filters').hidden=!rows.length;if(el('catalogViews'))el('catalogViews').hidden=!rows.length;publicSummary();render();populateShowroomVisuals();
+ displayLogo('companySidebarLogo',v.logos?.vitovision);displayLogo('roarLogo',v.logos?.littleroar);el('filters').hidden=!rows.length;if(el('catalogViews'))el('catalogViews').hidden=!rows.length;publicSummary();render();populateShowroomVisuals();populateFlagship();
 }).catch(()=>{el('status').textContent='The catalog is currently unavailable. Please visit again later.'});
 })();
