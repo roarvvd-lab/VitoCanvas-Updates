@@ -11,16 +11,17 @@ let rows=[],page=0,parts=[],partCache=new Map();
 let activeView='home',previewOpen=false,lastPreviewTrigger=null;
 const viewHashes={home:'#home',catalog:'#catalog',books:'#bookSpotlight',studio:'#studioStory'};
 function closePreview(){
- previewOpen=false;const panel=el('publicInspector');if(panel)panel.classList.remove('preview-open');
+ previewOpen=false;const panel=el('publicInspector');if(panel){panel.classList.remove('preview-open');panel.removeAttribute('role');panel.removeAttribute('aria-modal');panel.removeAttribute('aria-labelledby')}
  if(el('previewBackdrop'))el('previewBackdrop').hidden=true;
  if(document.body)document.body.classList.remove('preview-lock');
+ if(el('homeView'))for(const node of document.querySelectorAll('header,#catalog,.mobile-nav,.public-footer'))node.inert=false;
  if(lastPreviewTrigger?.isConnected)lastPreviewTrigger.focus({preventScroll:true});lastPreviewTrigger=null;
 }
 function showPreview(){
  if(activeView!=='catalog'||!window.matchMedia('(max-width:1049px)').matches)return;
  const panel=el('publicInspector');if(!panel)return;
- if(!previewOpen)lastPreviewTrigger=document.activeElement;previewOpen=true;panel.classList.add('preview-open');
- el('previewBackdrop').hidden=false;document.body.classList.add('preview-lock');el('closePreview').focus({preventScroll:true});
+ if(!previewOpen)lastPreviewTrigger=document.activeElement;previewOpen=true;panel.classList.add('preview-open');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','previewTitle');
+ el('previewBackdrop').hidden=false;document.body.classList.add('preview-lock');for(const node of document.querySelectorAll('header,#catalog,.mobile-nav,.public-footer'))node.inert=true;el('closePreview').focus({preventScroll:true});
 }
 function navigate(view,{history=true,scroll=true}={}){
  if(!el('homeView')||!Object.hasOwn(viewHashes,view))return;
