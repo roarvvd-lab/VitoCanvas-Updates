@@ -47,6 +47,17 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   await evaluate("document.querySelector('#next').click();true");
  }
  assert.equal(total,134);
+ await evaluate("document.querySelector('[data-collection-key=\\\"Idren Love\\\"]').click();true");
+ assert.equal(await evaluate("document.querySelector('#status').textContent"),'96 products · browse only');
+ await evaluate("document.querySelector('#collection').value='path:'+JSON.stringify(['Idren Love','Egyptian']);document.querySelector('#collection').onchange();true");
+ assert.equal(await evaluate("document.querySelectorAll('#grid .product').length"),16);
+ assert.equal(await evaluate("document.querySelector('#collectionTrail').textContent"),'Apparel / Idren Love / Egyptian');
+ await evaluate("document.querySelector('#collection').value='path:'+JSON.stringify(['Idren Love','Mardi Gras','Queens']);document.querySelector('#collection').onchange();true");
+ assert.equal(await evaluate("document.querySelectorAll('#grid .product').length"),4);
+ await evaluate("document.querySelector('#search').value='Masquerade';document.querySelector('#search').oninput();true");
+ assert(await evaluate("document.querySelectorAll('#grid .product').length>0&&document.querySelectorAll('#grid .product').length<=4"));
+ console.log('PASS: nested folders, parent counts, exact Egyptian and Mardi Gras/Queens branches, scoped search and breadcrumb.');
+
  await checkFit();
  await evaluate("document.querySelector('#sidebarAll').click();document.querySelector('#grid .media').click();true");
  await until("document.querySelector('#inspectorImage').naturalWidth>0&&!document.querySelector('#inspectorImage').hidden");
@@ -74,7 +85,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  await until("document.querySelectorAll('#grid .product:first-child .swatch').length===12");
  await call('Emulation.setDeviceMetricsOverride',{width:800,height:900,deviceScaleFactor:1,mobile:false});
  assert.equal(await evaluate("getComputedStyle(document.querySelector('#publicInspector')).display!=='none'"),true);
- await evaluate("document.querySelector('#sidebarCollections button').click();true");
+ await evaluate("document.querySelector('#sidebarCollections .folder-select').click();true");
  assert(await evaluate("document.querySelector('#collection').value.length>0"));
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await sleep(500);
