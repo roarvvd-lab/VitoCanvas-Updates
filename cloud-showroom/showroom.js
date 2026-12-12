@@ -1,6 +1,12 @@
 'use strict';
 (() => {
 const el=id=>document.getElementById(id);
+const shareDialog=el('shareDialog');
+if(shareDialog){
+ el('shareQr').onclick=()=>{el('shareStatus').textContent='';shareDialog.showModal()};
+ el('closeShareQr').onclick=()=>shareDialog.close();
+ el('copyShareUrl').onclick=async()=>{try{await navigator.clipboard.writeText(el('shareUrl').href);el('shareStatus').textContent='Showroom link copied.'}catch{el('shareStatus').textContent='Copy the visible showroom link above.'}};
+}
 let rows=[],page=0,parts=[],partCache=new Map();
 const department=document.createElement('select');department.setAttribute('aria-label','Department');department.id='department';el('filters').append(department);
 function refreshCollections(){const current=el('collection').value,d=department.value,counts=new Map();for(const r of rows){if(!d||r.department===d)counts.set(r.collection,(counts.get(r.collection)||0)+1)}el('collection').replaceChildren(new Option('All collections',''));for(const [name,count] of [...counts].sort((a,b)=>a[0].localeCompare(b[0])))el('collection').add(new Option(name+' ('+count+')',name));if(counts.has(current))el('collection').value=current;}
