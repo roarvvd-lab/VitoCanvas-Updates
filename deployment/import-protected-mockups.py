@@ -57,7 +57,7 @@ for r in rows:
     metas.append({**{k:r[k] for k in ("title","collection","department")},"part":len(sections),"index":len(batch)})
     batch.append(r)
 flush()
-assert len(sections)<=100,"Too many sections; split publication or reduce preview size"
+assert len(sections)<=500,"Too many sections; split publication or reduce preview size"
 assert all(len(data)<25_000_000 for _,data in sections)
 for path,data in sections:(root/path).write_bytes(data)
 manifest["parts"]=[p for p,_ in sections];manifest["items"]=metas
