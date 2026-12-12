@@ -42,7 +42,7 @@ function initNavigation(){
  const restore=()=>navigate(Object.keys(viewHashes).find(v=>viewHashes[v]===location.hash)||'home',{history:false});
  window.addEventListener('popstate',restore);window.addEventListener('hashchange',restore);restore();
  el('browseAllQuick').onclick=()=>{chooseFolder([]);setFoldersVisible(false);el('filters').scrollIntoView({block:'start'})};
- el('showFolders').onclick=()=>{setFoldersVisible(true);window.scrollTo({top:0,behavior:'instant'})};el('viewCollectionDesigns').onclick=()=>{setFoldersVisible(false);window.scrollTo({top:0,behavior:'instant'})};
+ el('showFolders').onclick=()=>{setFoldersVisible(true);window.scrollTo({top:0,behavior:'instant'})};el('viewCollectionDesigns').onclick=()=>{setFoldersVisible(false);window.scrollTo({top:0,behavior:'instant'})};el('parentFolderQuick').onclick=()=>chooseFolder(getSelectedPath().slice(0,-1));
 }
 let foldersVisible=true;
 function setFoldersVisible(visible){
@@ -287,7 +287,7 @@ function render(){
   const media=document.createElement('button');media.type='button';media.className='media';media.setAttribute('aria-label','View '+r.title);media.onclick=()=>inspect(r,true);media.append(img);tile.append(media,details);el('grid').append(tile);attachImage(img,r,details);
  }
  if(el('publicInspector')&&list.length&&(!list.some(r=>rowKey(r)===inspectedKey)||!inspected)&&inspectionTicket===0)inspect(list[0]);
- if(el('collectionTrail'))el('collectionTrail').textContent=c.length?['Apparel',...c].join(' / '):'All collections';
+ if(el('collectionTrail'))el('collectionTrail').textContent=c.length?['Apparel',...c].join(' / '):'All collections';if(el('parentFolderQuick'))el('parentFolderQuick').hidden=!c.length;
  el('status').textContent=rows.length?(list.length?list.length+' products · browse only':'No matching products. Try another search or collection.'):'The showroom is ready. Product previews have not been published yet.';
  el('page').textContent=(page+1)+' / '+max;el('prev').disabled=page===0;el('next').disabled=page>=max-1;el('pages').hidden=max<=1;
 }
