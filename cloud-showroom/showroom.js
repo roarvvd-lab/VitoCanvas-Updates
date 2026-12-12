@@ -79,7 +79,7 @@ department.onchange=()=>{refreshCollections();page=0;render()};el('search').onin
 fetch('./catalog.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Catalog unavailable');return r.json()}).then(v=>{
  if(v.format!==1||v.mode!=='browse-only'||!Array.isArray(v.items)||v.items.length>500)throw Error('Invalid catalog');
  if(Array.isArray(v.parts)){
-  if(v.parts.length>100||!v.parts.every(p=>typeof p==='string'&&/^catalog-parts\/[a-f0-9]{8}-[0-9]{2}\.json$/.test(p))||!v.items.every(p=>validMeta(p)&&Number.isInteger(p.part)&&p.part>=0&&p.part<v.parts.length&&Number.isInteger(p.index)&&p.index>=0&&p.index<20))throw Error('Invalid catalog index');
+  if(v.parts.length>500||!v.parts.every(p=>typeof p==='string'&&/^catalog-parts\/[a-f0-9]{8}-[0-9]{2,3}\.json$/.test(p))||!v.items.every(p=>validMeta(p)&&Number.isInteger(p.part)&&p.part>=0&&p.part<v.parts.length&&Number.isInteger(p.index)&&p.index>=0&&p.index<20))throw Error('Invalid catalog index');
   parts=v.parts.slice();rows=v.items.map(p=>({title:p.title,collection:p.collection,department:p.department,part:p.part,index:p.index,price:p.price||''}));
  }else{
   if(!v.items.every(valid))throw Error('Invalid catalog');
