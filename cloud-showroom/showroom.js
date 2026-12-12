@@ -47,8 +47,12 @@ function valid(p){
  (p.price===undefined || typeof p.price==='string' && p.price.length<=80);
 }
 function displayLogo(id,src){
- const img=el(id);if(!img)return;img.hidden=true;img.removeAttribute('src');
- if(typeof src==='string'&&src.length<=600000&&/^data:image\/(?:png|webp);base64,[A-Za-z0-9+/=]+$/.test(src)){img.onload=()=>{img.hidden=false};img.onerror=()=>{img.hidden=true};img.src=src}
+ const img=el(id);if(!img)return;
+ const approvedPaths={companyLogo:'./brand/vitovision-approved.webp',companySidebarLogo:'./brand/vitovision-approved.webp',roarLogo:'./brand/little-roar-approved.webp'};
+ img.hidden=true;
+ img.onload=()=>{img.hidden=false;if(id==='companySidebarLogo'&&el('companyWordmark'))el('companyWordmark').hidden=true};
+ img.onerror=()=>{if(img.dataset.brandFallback!=='1'&&typeof src==='string'&&src.length<=600000&&/^data:image\/(?:png|webp);base64,[A-Za-z0-9+/=]+$/.test(src)){img.dataset.brandFallback='1';img.src=src;return}img.hidden=true;if(id==='companySidebarLogo'&&el('companyWordmark'))el('companyWordmark').hidden=false};
+ if(approvedPaths[id])img.src=approvedPaths[id];else if(typeof src==='string'&&src.length<=600000&&/^data:image\/(?:png|webp);base64,[A-Za-z0-9+/=]+$/.test(src))img.src=src;
 }
 function loadPart(i){
  if(!partCache.has(i)){
@@ -106,6 +110,6 @@ fetch('./catalog.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Catalo
   rows=v.items.map(p=>({title:p.title,collection:p.collection,department:p.department,image:p.image,price:p.price||''}));
  }
  department.replaceChildren(new Option('All departments',''));for(const d of [...new Set(rows.map(r=>r.department))].sort())department.add(new Option(d,d));refreshCollections();department.hidden=department.options.length<=2;
- displayLogo('companyLogo',v.logos?.vitovision);displayLogo('roarLogo',v.logos?.littleroar);el('filters').hidden=!rows.length;if(el('catalogViews'))el('catalogViews').hidden=!rows.length;publicSummary();render();
+ displayLogo('companyLogo',v.logos?.vitovision);displayLogo('companySidebarLogo',v.logos?.vitovision);displayLogo('roarLogo',v.logos?.littleroar);el('filters').hidden=!rows.length;if(el('catalogViews'))el('catalogViews').hidden=!rows.length;publicSummary();render();
 }).catch(()=>{el('status').textContent='The catalog is currently unavailable. Please visit again later.'});
 })();
