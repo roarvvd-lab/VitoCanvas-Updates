@@ -16,6 +16,34 @@ jobs:
         with:
           node-version: '22'
       - run: node deployment/check-showroom.cjs
+      - name: Validate owner assignment import without modifying production
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, runpy, copy
+          tool=runpy.run_path('deployment/apply-print-placements.py')
+          c=json.loads(pathlib.Path('cloud-showroom/catalog.json').read_text())
+          fp=tool['fingerprint'](c['items'])
+          items=[{k:p[k] for k in ('designId','title','collection','printPlacement','matchingDesignId')} for p in c['items']]
+          for p in items:
+              p['matchingDesignId']=None
+          a,b=items[:2]
+          assert a['collection']==b['collection']
+          a.update(printPlacement='left-chest',matchingDesignId=b['designId'])
+          b.update(printPlacement='full-back',matchingDesignId=a['designId'])
+          d={'format':'vitocanvas-print-placement-v1','catalogFingerprint':fp,'items':items}
+          result=tool['apply_assignments'](c,d)
+          assert result['items'][0]['printPlacement']=='left-chest'
+          assert result['items'][1]['matchingDesignId']==a['designId']
+          assert result['parts']==c['parts']
+          assert all(x['collectionPath']==y['collectionPath'] and x['part']==y['part'] and x['index']==y['index'] for x,y in zip(c['items'],result['items']))
+          assert c['items'][0]['printPlacement']!=result['items'][0]['printPlacement'] or c['items'][0]['matchingDesignId']==result['items'][0]['matchingDesignId'] or not result['items'][0]['placementPreviewVerified']
+          bad=copy.deepcopy(d)
+          bad['items'][1]['matchingDesignId']=None
+          try: tool['apply_assignments'](c,bad)
+          except ValueError: pass
+          else: raise AssertionError('One-way match should be rejected')
+          print('PASS: assignment import, stable identities, reciprocal matching and unchanged artwork references.')
+          PY
       - name: Prepare isolated browser test fixture if production mockups are not published yet
         run: |
           python3 - <<'PY'
@@ -73,7 +101,7 @@ jobs:
           verify_homepage() {
             curl -fsSL --connect-timeout 5 --max-time 15 "$url/" -o "$RUNNER_TEMP/live-homepage.html" &&
               cmp -s "$RUNNER_TEMP/live-homepage.html" cloud-showroom/index.html &&
-              curl -fsSL --connect-timeout 5 --max-time 15 "$url/showroom.js?v=20261212-pages-3" -o "$RUNNER_TEMP/live-directory.js" &&
+              curl -fsSL --connect-timeout 5 --max-time 15 "$url/showroom.js?v=20261212-placement-4" -o "$RUNNER_TEMP/live-directory.js" &&
               cmp -s "$RUNNER_TEMP/live-directory.js" cloud-showroom/showroom.js &&
               curl -fsSL --connect-timeout 5 --max-time 15 "$url/catalog.json" -o "$RUNNER_TEMP/live-directory-catalog.json" &&
               cmp -s "$RUNNER_TEMP/live-directory-catalog.json" cloud-showroom/catalog.json

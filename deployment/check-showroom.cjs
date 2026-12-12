@@ -9,6 +9,10 @@ new vm.Script(script);
 const catalog=JSON.parse(fs.readFileSync(path.join(root,'catalog.json'),'utf8'));
 assert.equal(catalog.mode,'browse-only');
 const ids=new Set();
+const placements=new Set(['unassigned','left-chest','right-chest','center-chest','full-front','full-back','sleeve']);
+const designIds=new Set(catalog.items.map(p=>p.designId));
+assert.equal(designIds.size,catalog.items.length);
+for(const p of catalog.items){assert.match(p.designId,/^VC-[0-9]{3,}$/);assert(placements.has(p.printPlacement));assert.equal(typeof p.placementPreviewVerified,'boolean');if(p.matchingDesignId!==null){const m=catalog.items.find(x=>x.designId===p.matchingDesignId);assert(m&&m!==p&&m.collection===p.collection&&m.matchingDesignId===p.designId);const front=x=>['left-chest','right-chest','center-chest','full-front'].includes(x);assert((front(p.printPlacement)&&m.printPlacement==='full-back')||(front(m.printPlacement)&&p.printPlacement==='full-back'));}}
 for(const [i,file] of catalog.parts.entries()){
  assert.match(file,/^catalog-parts\/[a-f0-9]{8}-[0-9]{2,3}\.json$/);
  const entries=JSON.parse(fs.readFileSync(path.join(root,file),'utf8')).items;
@@ -37,7 +41,7 @@ class Element{
  get options(){return this.children}
 }
 async function exercise(data){
- const nodes=Object.fromEntries(['filters','collection','search','grid','status','page','prev','next','pages','companyLogo','roarLogo'].map(k=>[k,new Element()]));
+ const nodes=Object.fromEntries(['filters','collection','search','printPlacementFilter','grid','status','page','prev','next','pages','companyLogo','roarLogo'].map(k=>[k,new Element()]));
  const fetch=async url=>({ok:true,json:async()=>url==='./catalog.json'?data:JSON.parse(fs.readFileSync(path.join(root,url),'utf8'))});
  const document={getElementById:k=>nodes[k],createElement:()=>new Element()};
  function Option(text,value){this.text=text;this.value=value}
@@ -46,6 +50,8 @@ async function exercise(data){
  const dept=nodes.filters.children[0];
  assert.equal(nodes.grid.children.length,Math.min(24,data.items.length));
  assert.equal(dept.hidden,new Set(data.items.map(p=>p.department)).size<=1);
+ nodes.printPlacementFilter.value='left-chest';nodes.printPlacementFilter.onchange();assert.equal(nodes.grid.children.length,Math.min(24,data.items.filter(p=>p.printPlacement==='left-chest').length));
+ nodes.printPlacementFilter.value='';nodes.printPlacementFilter.onchange();
  const first=data.items[0].collection;
  nodes.collection.value=first;nodes.collection.onchange();
  assert.equal(nodes.grid.children.length,Math.min(24,data.items.filter(p=>p.collection===first).length));
@@ -57,4 +63,4 @@ async function exercise(data){
  if(!dept.hidden){dept.value='Books';dept.onchange();assert.equal(nodes.grid.children.length,1);assert.equal(nodes.collection.options.length,2);}
  await new Promise(r=>setImmediate(r));
 }
-(async()=>{await exercise(catalog);await exercise({format:1,mode:'browse-only',items:[{title:'Example apparel',collection:'Apparel test',department:'Apparel',image:'data:image/jpeg;base64,AA=='},{title:'Example book',collection:'Book test',department:'Books',image:'data:image/jpeg;base64,AA=='}]});console.log('PASS: syntax, catalog references, JPEG framing, pagination, search and department filtering (simulated DOM).');})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{await exercise(catalog);await exercise({format:1,mode:'browse-only',items:[{title:'Example apparel',collection:'Apparel test',department:'Apparel',printPlacement:'left-chest',image:'data:image/jpeg;base64,AA=='},{title:'Example book',collection:'Book test',department:'Books',image:'data:image/jpeg;base64,AA=='}]});console.log('PASS: syntax, catalog references, JPEG framing, pagination, search and department filtering (simulated DOM).');})().catch(e=>{console.error(e);process.exitCode=1});

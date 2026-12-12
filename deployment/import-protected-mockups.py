@@ -26,23 +26,37 @@ def jpeg(s):
             return s
         p+=n
     raise ValueError("JPEG dimensions unavailable")
-def key(p):return (p["title"],p.get("collection",p.get("collectionFolder") or p.get("brand")),p["department"])
+def key(p):
+    department=p.get("department")
+    if department is None and isinstance(p.get("previews"),dict) and set(p["previews"])==set(colors):department="Apparel"
+    assert department,"Missing department in protected export"
+    return (p["title"],p.get("collection",p.get("collectionFolder") or p.get("brand")),department)
 manifest=json.loads((root/"catalog.json").read_text());assert manifest["mode"]=="browse-only"
 approved={}
 for p in products:
     assert p.get("protectedPreview") is True and p.get("mockType")=="protected"
-    k=key(p);assert k not in approved,"Ambiguous duplicate product in export"
-    expected=set(colors if p["department"]=="Apparel" else colors[:1])
+    k=key(p)
+    expected=set(colors if k[2]=="Apparel" else colors[:1])
     assert set(p["previews"])==expected,"Missing protected garment color"
     art=jpeg(p["art"]);previews={c:jpeg(p["previews"][c]) for c in colors if c in expected}
-    approved[k]={"title":k[0],"collection":k[1],"department":k[2],"image":previews[colors[0]],"art":art,"previews":previews}
+    approved.setdefault(k,[]).append({"title":k[0],"collection":k[1],"department":k[2],"image":previews[colors[0]],"art":art,"previews":previews})
 oldparts=[json.loads((root/p).read_text())["items"] for p in manifest["parts"]]
-rows=[]; matched=0
+rows=[]; metadata=[]; matched=0
+old_counts={}
+for p in manifest["items"]:old_counts[key(p)]=old_counts.get(key(p),0)+1
 for p in manifest["items"]:
     original=oldparts[p["part"]][p["index"]]; k=key(p)
     assert key(original)==k
-    if k in approved:rows.append(approved[k]);matched+=1
+    candidates=approved.get(k,[])
+    if len(candidates)>1 or old_counts[k]>1:
+        candidates=[r for r in candidates if r["art"]==original.get("art")]
+        assert len(candidates)<=1,"Ambiguous duplicate product; resolve artwork identity before publishing"
+    meta=dict(p)
+    if candidates:
+        rows.append(candidates[0]);matched+=1
+        if candidates[0]!=original:meta["placementPreviewVerified"]=False
     else:rows.append(original)
+    metadata.append(meta)
 assert matched>0,"No matching existing public merchandise"
 # Preserve existing catalog membership; never add unpublished products automatically.
 def encode(x):return json.dumps(x,ensure_ascii=True,separators=(",",":")).encode()
@@ -52,9 +66,9 @@ def flush():
     if not batch:return
     path=f"catalog-parts/{generation}-{len(sections):02d}.json"
     sections.append((path,encode({"items":batch[:]})));batch.clear()
-for r in rows:
+for r,meta in zip(rows,metadata):
     if batch and (len(batch)>=20 or len(encode({"items":batch+[r]}))>2_000_000):flush()
-    metas.append({**{k:r[k] for k in ("title","collection","department")},"part":len(sections),"index":len(batch)})
+    metas.append({**meta,**{k:r[k] for k in ("title","collection","department")},"part":len(sections),"index":len(batch)})
     batch.append(r)
 flush()
 assert len(sections)<=500,"Too many sections; split publication or reduce preview size"
