@@ -1,0 +1,18 @@
+name: Showroom regression
+on:
+  push:
+    branches: [v11.3-showroom-discovery, main]
+    paths: ['cloud-showroom/**', 'deployment/check-showroom.cjs', '.github/workflows/check-showroom.yml']
+  pull_request:
+    paths: ['cloud-showroom/**', 'deployment/check-showroom.cjs', '.github/workflows/check-showroom.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node deployment/check-showroom.cjs
