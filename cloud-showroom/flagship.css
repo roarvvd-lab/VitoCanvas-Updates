@@ -82,3 +82,58 @@ body.flagship{margin:0;background:#101013;color:#f5f2ef;font-family:system-ui,-a
 @media(prefers-reduced-motion:reduce){.flagship *{scroll-behavior:auto!important;transition:none!important}}
 
 .flagship .folder-directory{margin-top:14px;border-top:1px solid #4a454d;padding-top:12px}.flagship .folder-directory summary{font-size:12px;color:#ff9ca8;cursor:pointer;font-weight:700;padding:6px 0}.flagship .folder-directory .dash-nav{display:block;position:static;min-height:0;max-height:none;width:100%;padding:8px 0;background:transparent;border:0;box-shadow:none}.flagship .folder-directory .dash-nav-brand{display:none!important}.flagship .folder-directory #sidebarCollections{max-height:360px;overflow:auto}.flagship .folder-directory .dash-nav>.nav-title,.flagship .folder-directory .dash-nav>a[href="#home"]{display:none}.flagship .folder-directory .sidebar-all{font-size:12px}.flagship .folder-directory .collection-line{max-width:600px}
+
+/* Dedicated destinations and touch-first catalog. */
+.flagship .destination[hidden],.flagship #previewBackdrop[hidden],.flagship #collectionShowcase[hidden]{display:none!important}
+.flagship header{position:sticky;top:0;z-index:30}
+.flagship .head .actions a[aria-current="page"]{background:#a51e32;border-color:#df5266;color:white}
+.flagship .head .actions a,.flagship .head .actions button{min-height:44px}
+.flagship .dash-body.destination{margin:20px 0 0;padding:16px 0 28px;border-top:0}
+.flagship .book-spotlight.destination,.flagship .studio-story.destination{margin:24px 0;min-height:330px}
+.flagship .quick-catalog-actions{display:flex;gap:8px;margin:14px 0;flex-wrap:wrap}
+.flagship .quick-catalog-actions button{min-height:44px;border:1px solid #6a646c;background:#29282e;color:white;padding:8px 16px;font-weight:700;border-radius:6px}
+.flagship .quick-catalog-actions button:hover{border-color:#f05669}
+.flagship #filters{scroll-margin-top:125px}
+.flagship #filters input,.flagship #filters select{min-height:44px;font-size:16px}
+.flagship #catalogViews button,.flagship .collection-card,.flagship .collection-shortcut-buttons button{min-height:44px}
+.flagship .mobile-nav,.flagship #closePreview,.flagship #previewBackdrop{display:none}
+.flagship .inspector-title{display:flex;align-items:center;justify-content:space-between}
+.flagship .public-grid .productinfo h3{font-size:14px;line-height:1.4}
+.flagship .public-grid .productinfo small{font-size:11px;line-height:1.4}
+@media(max-width:1049px){
+ .flagship .dash-body.destination{display:block}
+ .flagship #publicInspector{display:none;position:fixed;inset:auto 12px 12px;z-index:81;background:#1b1a20;border:1px solid #777;border-radius:16px;padding:16px;max-height:calc(100dvh - 24px);overflow:auto;box-shadow:0 12px 64px #000c;overscroll-behavior:contain;margin:0}
+ .flagship #publicInspector.preview-open{display:block}
+ .flagship #publicInspector .inspector-preview{width:min(100%,340px,36dvh);max-height:none}
+ .flagship #publicInspector .colors{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+ .flagship #publicInspector .swatch{min-height:44px;max-width:none;aspect-ratio:auto}
+ .flagship #publicInspector .public-view button,.flagship #closePreview{min-height:44px}
+ .flagship #closePreview{display:block;min-width:44px;padding:0;border:1px solid #76727b;border-radius:8px;background:#29282e;color:white;font-size:18px}
+ .flagship #previewBackdrop:not([hidden]){display:block;position:fixed;inset:0;background:#000a;z-index:80}
+ body.flagship.preview-lock{overflow:hidden}
+ .flagship .public-grid .colors.compact,.flagship .public-grid .card-color-label{display:none}
+ .flagship .public-grid .media::after{content:"View design";position:absolute;bottom:5px;right:5px;background:#19191ee8;color:#fff;font-size:11px;padding:6px 9px;border:1px solid #666;border-radius:4px}
+}
+@media(max-width:650px){
+ body.flagship{padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}
+ .flagship .head{padding:6px 12px;min-height:64px;justify-content:center}
+ .flagship .head .public-brand-lockup .dash-logo{max-height:76px;max-width:170px}
+ .flagship .head .actions{display:none}
+ .flagship .mobile-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;bottom:0;left:0;right:0;z-index:45;background:#17171af5;border-top:1px solid #5a5158;padding:5px 4px calc(5px + env(safe-area-inset-bottom,0px));gap:2px}
+ .flagship .mobile-nav a,.flagship .mobile-nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:54px;padding:5px 1px;gap:3px;color:#dad4da;background:transparent;border:0;border-radius:5px;font-size:10px;font-weight:700;text-decoration:none}
+ .flagship .mobile-nav span{font-size:22px;line-height:1}
+ .flagship .mobile-nav a[aria-current="page"]{color:#ff8b9a;background:#44212b}
+ .flagship .hero-copy h1{font-size:clamp(38px,10vw,54px)}
+ .flagship .hero-copy{padding:23px 18px}
+ .flagship .hero-credit{margin-top:12px}
+ .flagship .hero-gallery{padding:14px 12px}
+ .flagship .dash-body.destination{margin-top:8px;padding-top:8px}
+ .flagship .catalog-heading h2{font-size:30px}
+ .flagship .public-filters{flex-direction:column}
+ .flagship #filters{scroll-margin-top:90px}
+ .flagship .public-grid .productinfo{padding:7px}
+ .flagship .public-grid .productinfo h3{font-size:12px}
+ .flagship .public-grid .productinfo small{font-size:10px}
+ .flagship .collection-shortcut-buttons button{font-size:12px}
+ .flagship .book-spotlight.destination,.flagship .studio-story.destination{margin:12px 0;min-height:0}
+}

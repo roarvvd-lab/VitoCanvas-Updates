@@ -11,7 +11,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
  const call=(method,params={})=>new Promise((resolve,reject)=>{let id=++n;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}))});
  async function evaluate(expression){const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value}
- async function checkFit(){assert(await evaluate(`(()=>{const hosts=[document.querySelector('.inspector-preview'),...document.querySelectorAll('#grid .media')];return hosts.every(h=>{const i=h.querySelector('img');if(!i||i.hidden)return true;const a=h.getBoundingClientRect(),b=i.getBoundingClientRect();return a.width>0&&Math.abs(a.width-a.height)<2&&b.width<=a.width*.91&&b.height<=a.height*.91&&Math.abs((a.left+a.right)-(b.left+b.right))<2&&Math.abs((a.top+a.bottom)-(b.top+b.bottom))<2&&getComputedStyle(i).objectFit==='contain'})})()`),'Preview must stay square, centered and inset without cropping')}
+ async function checkFit(){assert(await evaluate(`(()=>{const hosts=[document.querySelector('.inspector-preview'),...document.querySelectorAll('#grid .media')];return hosts.every(h=>{const i=h.querySelector('img');if(!i||i.hidden||!h.getClientRects().length)return true;const a=h.getBoundingClientRect(),b=i.getBoundingClientRect();return a.width>0&&Math.abs(a.width-a.height)<2&&b.width<=a.width*.91&&b.height<=a.height*.91&&Math.abs((a.left+a.right)-(b.left+b.right))<2&&Math.abs((a.top+a.bottom)-(b.top+b.bottom))<2&&getComputedStyle(i).objectFit==='contain'})})()`),'Preview must stay square, centered and inset without cropping')}
  async function until(expr){for(let i=0;i<80;i++){if(await evaluate(expr))return;await sleep(250)}throw Error('Timed out: '+expr)}
  try{
  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
@@ -113,13 +113,34 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  await evaluate("document.querySelector('#catalogMock').click();true");
  await until("document.querySelectorAll('#grid .product:first-child .swatch').length===12");
  await call('Emulation.setDeviceMetricsOverride',{width:800,height:900,deviceScaleFactor:1,mobile:false});
- assert.equal(await evaluate("getComputedStyle(document.querySelector('#publicInspector')).display!=='none'"),true);
- await evaluate("document.querySelector('#sidebarCollections .folder-select').click();true");
- assert(await evaluate("document.querySelector('#collection').value.length>0"));
+ await evaluate("document.querySelector('#grid .media').click();true");
+ await until("document.querySelector('#publicInspector').classList.contains('preview-open')&&document.querySelector('#inspectorImage').naturalWidth>0");
+ await checkFit();
+ await evaluate("document.querySelector('#closePreview').click();true");
+ assert(await evaluate("!document.querySelector('#publicInspector').classList.contains('preview-open')"));
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await sleep(500);
+ assert(await evaluate("getComputedStyle(document.querySelector('.mobile-nav')).display==='grid'"));
+ await evaluate("document.querySelector('.mobile-nav [data-view=home]').click();true");
+ assert(await evaluate("!document.querySelector('#homeView').hidden&&document.querySelector('#catalogView').hidden"));
+ await evaluate("document.querySelector('.mobile-nav [data-view=books]').click();true");
+ assert(await evaluate("!document.querySelector('#bookSpotlight').hidden&&document.querySelector('#homeView').hidden"));
+ await evaluate("document.querySelector('.mobile-nav [data-view=catalog]').click();true");
+ assert(await evaluate("!document.querySelector('#catalogView').hidden&&document.querySelector('#bookSpotlight').hidden"));
+ await evaluate("document.querySelector('#browseAllQuick').click();true");
+ assert(await evaluate("document.querySelector('#collectionShowcase').hidden"));
+ await evaluate("document.querySelector('#grid .media').click();true");
+ await until("document.querySelector('#publicInspector').classList.contains('preview-open')&&document.querySelector('#inspectorColors .swatch')&&document.querySelector('#inspectorImage').naturalWidth>0");
+ assert(await evaluate("document.querySelector('#publicInspector').getAttribute('aria-modal')==='true'&&document.querySelector('#catalog').inert"));
  await checkFit();
+ await evaluate("document.querySelector('#closePreview').click();true");
+ assert(await evaluate("!document.querySelector('#catalog').inert&&getComputedStyle(document.querySelector('#publicInspector')).display==='none'"));
+ await evaluate("document.querySelector('.mobile-nav [data-view=studio]').click();true");
+ assert(await evaluate("!document.querySelector('#studioStory').hidden&&document.querySelector('#catalogView').hidden"));
+ await evaluate("history.back();true");
+ await until("!document.querySelector('#catalogView').hidden");
  assert(await evaluate("document.documentElement.scrollWidth<=innerWidth+2"),'Mobile horizontal overflow');
+ console.log('PASS: separate destinations, persistent mobile navigation, quick browsing, accessible touch preview and browser Back.');
  assert(await evaluate("!document.querySelector('input[type=file],#owner,#studio,#purchase,#checkout')"),'Private controls exposed');
  console.log('PASS: original logo/style loaded, all 134 previews decoded, sidebar and inspector operational, 12 garment swatches, mockup and artwork views, tablet/mobile inspector, centered inset preview geometry, actual garment JPEG and artwork source equality, no private controls.');
  }finally{ws.close()}

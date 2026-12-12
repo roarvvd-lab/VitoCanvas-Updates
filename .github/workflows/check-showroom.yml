@@ -73,7 +73,7 @@ jobs:
           verify_homepage() {
             curl -fsSL --connect-timeout 5 --max-time 15 "$url/" -o "$RUNNER_TEMP/live-homepage.html" &&
               cmp -s "$RUNNER_TEMP/live-homepage.html" cloud-showroom/index.html &&
-              curl -fsSL --connect-timeout 5 --max-time 15 "$url/showroom.js?v=20261212-flagship-1" -o "$RUNNER_TEMP/live-directory.js" &&
+              curl -fsSL --connect-timeout 5 --max-time 15 "$url/showroom.js?v=20261212-responsive-2" -o "$RUNNER_TEMP/live-directory.js" &&
               cmp -s "$RUNNER_TEMP/live-directory.js" cloud-showroom/showroom.js &&
               curl -fsSL --connect-timeout 5 --max-time 15 "$url/catalog.json" -o "$RUNNER_TEMP/live-directory-catalog.json" &&
               cmp -s "$RUNNER_TEMP/live-directory-catalog.json" cloud-showroom/catalog.json
