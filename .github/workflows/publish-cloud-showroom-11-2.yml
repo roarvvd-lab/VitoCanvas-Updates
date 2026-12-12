@@ -1,0 +1,143 @@
+name: Publish VitoCanvas 11.2 Cloud Showroom
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-cloud-showroom-11-2.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: vitocanvas-11-2
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'roarvvd-lab/VitoCanvas-Updates' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: roarvvd-lab/VitoCanvas-Updates
+    steps:
+      - name: Test explicit public preview export and privacy
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v11.2.0 >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.'
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          gh release download v11.0.0 --pattern VitoCanvas-Update.zip --output source.zip
+          echo '88b1ca657730f7dde7f89bfd55d240e264192f2229abdc9ac8c5eb8e1dd0cec2  source.zip' | sha256sum -c -
+          gh api "repos/$GH_REPO/contents/releases/build_cloud_showroom_11_2.py?ref=$GITHUB_SHA" --jq .content | base64 -d > build.py
+          python3 -m py_compile build.py
+          python3 build.py source.zip VitoCanvas-Update.zip
+          python3 - <<'PY'
+          import zipfile,re,json
+          with zipfile.ZipFile('VitoCanvas-Update.zip') as z,zipfile.ZipFile('source.zip') as old:
+              assert z.testzip() is None and set(z.namelist())==set(old.namelist())
+              assert json.loads(z.read('release.json'))=={'version':'11.2.0','format':1}
+              assert z.read('server.js')==old.read('server.js')
+              text=z.read('index.template.html').decode()
+              assert text.count('<script id="seed" type="application/json">__VITOCANVAS_PRIVATE_SEED__</script>')==1
+              assert 'id="advancedMockup"' in text and 'id="vvdCompany"' in text
+              scripts=re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',text,re.S)
+              open('check.js','w').write('\n'.join(x for x in scripts if x!='__VITOCANVAS_PRIVATE_SEED__'))
+              open('Start-VitoCanvas.ps1','wb').write(z.read('Start-VitoCanvas.ps1'))
+              open('server.js','wb').write(z.read('server.js'))
+          test=r"""<script>
+          (async()=>{
+            let result=document.createElement('pre');result.id='brand-test-result';document.body.append(result);
+            const ok=(x,m)=>{if(!x)throw Error(m)},wait=ms=>new Promise(r=>setTimeout(r,ms));
+            try{
+              ok(ownerMode&&!protectedStore,'Owner context');await wait(1500);for(let i=0;i<100&&syncing;i++)await wait(100);
+              const c=document.createElement('canvas');c.width=120;c.height=90;const cx=c.getContext('2d');cx.fillStyle='#c12a3e';cx.fillRect(8,10,104,70);const a=c.toDataURL('image/png');
+              const fixture={id:'cloud-1',title:'Royal Horizon',brand:'Idren Love',collectionFolder:'Idren Love',department:'Apparel',theme:'Original',audience:'Kings',art:a,mockType:'template',needsName:false,sale:{enabled:true,sizes:['S'],colors:['#17181c']}};
+              const book={...fixture,id:'cloud-2',title:'Little Adventures',brand:'Little Roar Adventures',collectionFolder:'Little Roar Adventures',department:'Books',sale:{enabled:true,cents:1800,sizes:['Standard'],colors:['#17181c']}};
+              products=[fixture,book,{...fixture,id:'private',title:'Private artwork',syncPath:'_private/Private.png'},{...fixture,id:'unapproved',title:'Pending title',needsName:true}];render();await wait(100);
+              localStorage.setItem('vitocanvas.vitovision.logo.v1',a);localStorage.setItem('vitocanvas.littleroar.logo.v1',a);
+              const el=id=>document.getElementById(id);document.querySelector('[data-sig-target="cloudOpen"]').click();ok(el('cloudLab').open,'Publisher opens');
+              ok(el('cloudList').querySelectorAll('input').length===2,'Private and unnamed products excluded');
+              el('cloudSelect').click();ok(el('cloudExport').disabled,'Explicit public approval required');
+              el('cloudApprove').checked=true;el('cloudApprove').dispatchEvent(new Event('change'));ok(!el('cloudExport').disabled,'Approved selection export enabled');
+              let exported;download=b=>{exported=b};el('cloudExport').click();for(let i=0;i<150&&!exported;i++)await wait(100);
+              ok(exported instanceof Blob,'Catalog created: '+el('cloudStatus').textContent);
+              let data=JSON.parse(await exported.text());ok(data.mode==='browse-only'&&data.items.length===2&&Object.keys(data.logos).length===0,'Default no prices or logos');
+              for(let p of data.items){
+                ok(Object.keys(p).sort().join(',')==='collection,department,image,title','Strict public fields');
+                ok(p.image.startsWith('data:image/jpeg;base64,')&&p.image!==a,'Flattened JPEG');
+                let b=await createImageBitmap(await(await fetch(p.image)).blob());ok(b.width===640&&b.height===640,'Reduced dimensions');b.close();
+              }
+              await wait(100);el('cloudPrices').checked=true;el('cloudPrices').dispatchEvent(new Event('change'));el('cloudCompany').checked=true;el('cloudCompany').dispatchEvent(new Event('change'));el('cloudRoar').checked=true;el('cloudRoar').dispatchEvent(new Event('change'));
+              el('cloudApprove').checked=true;el('cloudApprove').dispatchEvent(new Event('change'));exported=null;el('cloudExport').click();for(let i=0;i<150&&!exported;i++)await wait(100);
+              ok(exported instanceof Blob,'Optional pricing and logo export');data=JSON.parse(await exported.text());ok(data.items.every(p=>typeof p.price==='string'&&p.price.length),'Optional price included');ok(data.logos.vitovision&&data.logos.littleroar,'Opt-in logo copies included');
+              ok(fixture.art===a&&book.art===a,'Original data untouched');ok(el('cloudExport').disabled,'Approval reset');
+              el('cloudClose').click();await wait(100);if(el('owner').open)el('owner').close();await wait(100);
+              products=[fixture,book];exported=null;await exportShop();ok(exported instanceof Blob,'Protected storefront export remains working');
+              let doc=new DOMParser().parseFromString(await exported.text(),'text/html');ok(!doc.getElementById('cloudLab')&&!doc.getElementById('signatureHub'),'Private publisher excluded');
+              result.textContent='AUTO_BRAND_PASS';
+            }catch(e){result.textContent='AUTO_BRAND_FAIL: '+String(e.stack||e)}
+          })();
+          </script>"""
+          open('smoke.html','w').write(text.replace('__VITOCANVAS_PRIVATE_SEED__','[]').replace('</body></html>',test+'</body></html>'))
+          PY
+          node --check check.js
+          node --check server.js
+          pwsh -NoProfile -Command '$tokens=$null; $errs=$null; [System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) "Start-VitoCanvas.ps1"),[ref]$tokens,[ref]$errs) | Out-Null; if($errs.Count){$errs | Out-String | Write-Error; exit 1}; Write-Host "PowerShell syntax passed"'
+          # The test server supplies synthetic transparent PNGs only.
+          cat > fixture-server.py <<'PY'
+          import http.server,struct,zlib,json,hashlib
+          def png(color):
+              def chunk(t,d):return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
+              raw=b''.join(b'\0'+b'\0\0\0\0'+bytes((*color,255))*30+b'\0\0\0\0' for _ in range(16))
+              return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',32,16,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+          class Handler(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  p=self.path.split('?',1)[0]
+                  if p=='/':data=open('smoke.html','rb').read();kind='text/html'
+                  elif p=='/api/inventory':
+                      data=json.dumps({'available':True,'folders':[],'files':[{'id':'a'*64,'path':'Apparel/Idren Love/Kings/Royal Horizon.png','name':'Royal Horizon.png','sha256':hashlib.sha256(png((255,30,40))).hexdigest()},{'id':'b'*64,'path':'Apparel/Idren Love/Kings/Royal Horizon Copy.png','name':'Royal Horizon Copy.png','sha256':hashlib.sha256(png((255,30,40))).hexdigest()}]}).encode();kind='application/json'
+                  elif p in ['/api/image/'+'a'*64,'/api/image/'+'b'*64]:data=png((255,30,40));kind='image/png'
+                  elif p=='/api/approved-brand/vitovision':data=png((255,30,40));kind='image/png'
+                  elif p=='/api/approved-brand/littleroar':data=png((255,180,40));kind='image/png'
+                  else:self.send_error(404);return
+                  self.send_response(200);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+          http.server.HTTPServer(('127.0.0.1',8765),Handler).serve_forever()
+          PY
+          env -u GH_TOKEN python3 fixture-server.py > fixture.log 2>&1 &
+          fixture_pid=$!
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          env -u GH_TOKEN "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir="$RUNNER_TEMP/brand-browser" "http://127.0.0.1:8765/?owner=1" > browser.log 2>&1 &
+          browser_pid=$!
+          trap 'kill "$browser_pid" "$fixture_pid" 2>/dev/null || true' EXIT
+          cat > browser-test.cjs <<'JS'
+          const fs=require('node:fs/promises');
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          (async()=>{
+            const file=process.env.RUNNER_TEMP+'/brand-browser/DevToolsActivePort';
+            let port,tab;
+            for(let i=0;i<100;i++){
+              try{port=Number((await fs.readFile(file,'utf8')).split('\n')[0]);if(port){let tabs=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();tab=tabs.find(t=>t.type==='page'&&t.url.startsWith('http://127.0.0.1:8765/'));if(tab)break}}catch{}
+              await sleep(250);
+            }
+            if(!tab)throw Error('Browser page not available');
+            const ws=new WebSocket(tab.webSocketDebuggerUrl);
+            await new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true})});
+            let id=0;const pending=new Map();
+            ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
+            const call=(method,params={})=>new Promise((resolve,reject)=>{let n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}))});
+            try{
+              for(let i=0;i<120;i++){
+                const r=await call('Runtime.evaluate',{expression:"document.getElementById('brand-test-result')?.textContent || ''",returnByValue:true});
+                let v=r.result?.value;
+                if(v==='AUTO_BRAND_PASS'){console.log('PASS: explicit publication approval, private item exclusions, 640px JPEGs, strict public fields, optional prices and logos, original data preservation and private interface exclusion.');return;}
+                if(v?.startsWith('AUTO_BRAND_FAIL'))throw Error(v);
+                await sleep(500);
+              }
+              throw Error('Automatic brand validation timed out');
+            }finally{ws.close()}
+          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+          node browser-test.cjs
+          sha256sum VitoCanvas-Update.zip
+          gh release create v11.2.0 VitoCanvas-Update.zip --target "$GITHUB_SHA" --title 'VitoCanvas V11.2 - Cloud Showroom Publisher' --notes 'Local opt-in export of selected watermarked previews, optional pricing and reduced logo copies, 20 MB catalog limit. No automatic upload, no credentials, no checkout. Built from verified V11.0; unverified V11.1 LAN sharing not included.' --latest
