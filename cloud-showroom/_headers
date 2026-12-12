@@ -1,0 +1,10 @@
+/
+  Cache-Control: no-cache, must-revalidate
+/index.html
+  Cache-Control: no-cache, must-revalidate
+/showroom.js
+  Cache-Control: no-cache, must-revalidate
+/catalog.json
+  Cache-Control: no-cache, must-revalidate
+/desktop-signature.css
+  Cache-Control: no-cache, must-revalidate

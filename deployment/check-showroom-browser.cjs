@@ -3,14 +3,15 @@ const fs=require('node:fs/promises');
 const assert=require('node:assert/strict');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
- const profile=process.argv[2];let tab;
- for(let i=0;i<80;i++){try{const port=Number((await fs.readFile(profile+'/DevToolsActivePort','utf8')).split('\n')[0]);tab=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(t=>t.type==='page'&&t.url.includes('127.0.0.1:8765'));if(tab)break}catch{}await sleep(250)}
+ const profile=process.argv[2],target=process.argv[3]||'127.0.0.1:8765';let tab;
+ for(let i=0;i<80;i++){try{const port=Number((await fs.readFile(profile+'/DevToolsActivePort','utf8')).split('\n')[0]);tab=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(t=>t.type==='page'&&t.url.includes(target));if(tab)break}catch{}await sleep(250)}
  assert(tab,'Browser unavailable');const ws=new WebSocket(tab.webSocketDebuggerUrl);
  await new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true})});
  let n=0;const pending=new Map();
  ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
  const call=(method,params={})=>new Promise((resolve,reject)=>{let id=++n;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}))});
  async function evaluate(expression){const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value}
+ async function checkFit(){assert(await evaluate(`(()=>{const hosts=[document.querySelector('.inspector-preview'),...document.querySelectorAll('#grid .media')];return hosts.every(h=>{const i=h.querySelector('img');if(!i||i.hidden)return true;const a=h.getBoundingClientRect(),b=i.getBoundingClientRect();return a.width>0&&Math.abs(a.width-a.height)<2&&b.width<=a.width*.91&&b.height<=a.height*.91&&Math.abs((a.left+a.right)-(b.left+b.right))<2&&Math.abs((a.top+a.bottom)-(b.top+b.bottom))<2&&getComputedStyle(i).objectFit==='contain'})})()`),'Preview must stay square, centered and inset without cropping')}
  async function until(expr){for(let i=0;i<80;i++){if(await evaluate(expr))return;await sleep(250)}throw Error('Timed out: '+expr)}
  try{
  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
@@ -26,12 +27,16 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   await evaluate("document.querySelector('#next').click();true");
  }
  assert.equal(total,134);
+ await checkFit();
  await evaluate("document.querySelector('#sidebarAll').click();document.querySelector('#grid .media').click();true");
  await until("document.querySelector('#inspectorImage').naturalWidth>0&&!document.querySelector('#inspectorImage').hidden");
  assert(await evaluate("document.querySelector('#inspectorName').textContent.length>0"));
  await until("document.querySelectorAll('#grid .product:first-child .swatch').length===12");
  assert.equal(await evaluate("document.querySelector('#viewMock').getAttribute('aria-pressed')"),'true');
  assert.equal(await evaluate("document.querySelectorAll('#inspectorColors .swatch').length"),12);
+ assert.equal(await evaluate("document.querySelector('#catalogMock').getAttribute('aria-pressed')"),'true');
+ assert(await evaluate(`(async()=>{const c=await (await fetch('./catalog.json')).json(),m=c.items[0],d=await(await fetch('./'+c.parts[m.part])).json(),p=d.items[m.index];return document.querySelector('#grid .product:first-child img').src===p.previews['#17181c']&&document.querySelector('#inspectorImage').src===p.previews['#17181c']})()`));
+ await checkFit();
  const oldImage=await evaluate("document.querySelector('#grid .product:first-child img').src");
  await evaluate("document.querySelector('#grid .product:first-child .swatch:nth-child(2)').click();true");
  assert.equal(await evaluate("document.querySelector('#grid .product:first-child .swatch:nth-child(2)').getAttribute('aria-pressed')"),'true');
@@ -41,14 +46,21 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  assert.equal(await evaluate("document.querySelector('#inspectorImage').src===document.querySelector('#grid .product:first-child img').src"),true);
  await evaluate("document.querySelector('#viewArt').click();true");
  assert.equal(await evaluate("document.querySelector('#viewArt').getAttribute('aria-pressed')"),'true');
+ await checkFit();
+ await evaluate("document.querySelector('#catalogArt').click();true");
+ await until("document.querySelector('#grid .product:first-child img').complete&&document.querySelector('#grid .product:first-child img').naturalWidth>0");
+ assert(await evaluate(`(async()=>{const c=await (await fetch('./catalog.json')).json(),m=c.items[0],d=await(await fetch('./'+c.parts[m.part])).json();return document.querySelector('#grid .product:first-child img').src===d.items[m.index].art})()`));
+ await evaluate("document.querySelector('#catalogMock').click();true");
+ await until("document.querySelectorAll('#grid .product:first-child .swatch').length===12");
  await call('Emulation.setDeviceMetricsOverride',{width:800,height:900,deviceScaleFactor:1,mobile:false});
  assert.equal(await evaluate("getComputedStyle(document.querySelector('#publicInspector')).display!=='none'"),true);
  await evaluate("document.querySelector('#sidebarCollections button').click();true");
  assert(await evaluate("document.querySelector('#collection').value.length>0"));
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
  await sleep(500);
+ await checkFit();
  assert(await evaluate("document.documentElement.scrollWidth<=innerWidth+2"),'Mobile horizontal overflow');
  assert(await evaluate("!document.querySelector('input[type=file],#owner,#studio,#purchase,#checkout')"),'Private controls exposed');
- console.log('PASS: original logo/style loaded, all 134 previews decoded, sidebar and inspector operational, 12 garment swatches, mockup and artwork views, tablet/mobile inspector, no private controls.');
+ console.log('PASS: original logo/style loaded, all 134 previews decoded, sidebar and inspector operational, 12 garment swatches, mockup and artwork views, tablet/mobile inspector, centered inset preview geometry, actual garment JPEG and artwork source equality, no private controls.');
  }finally{ws.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
