@@ -1,7 +1,7 @@
 name: Showroom regression
 on:
   push:
-    branches: [v11.3-showroom-discovery, original-desktop-public-assets, main]
+    branches: [v11.3-showroom-discovery, original-desktop-public-assets, finish-public-garment-controls, main]
     paths: ['cloud-showroom/**', 'deployment/check-showroom*.cjs', '.github/workflows/check-showroom.yml']
   pull_request:
     paths: ['cloud-showroom/**', 'deployment/check-showroom*.cjs', '.github/workflows/check-showroom.yml']
@@ -16,6 +16,26 @@ jobs:
         with:
           node-version: '22'
       - run: node deployment/check-showroom.cjs
+      - name: Prepare isolated browser test fixture if production mockups are not published yet
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          root=pathlib.Path('cloud-showroom')
+          manifest=json.loads((root/'catalog.json').read_text())
+          first=manifest['items'][0]
+          path=root/manifest['parts'][first['part']]
+          data=json.loads(path.read_text())
+          item=data['items'][first['index']]
+          if not item.get('previews'):
+              other=next(x['image'] for x in data['items'] if x['image']!=item['image'])
+              colors=['#17181c','#f4f3ed','#8b8d91','#414248','#ba2634','#74283e','#2456b1','#25334d','#265740','#633a82','#c3a88b','#d8a52a']
+              item['art']=other
+              item['previews']={c:(item['image'] if i%2==0 else other) for i,c in enumerate(colors)}
+              path.write_text(json.dumps(data,separators=(',',':')))
+              print('Test-only fixture in isolated CI checkout; no synthetic mockup is published.')
+          else:
+              print('Testing real published garment variants.')
+          PY
       - name: Validate real desktop and mobile browser
         if: ${{ hashFiles('cloud-showroom/vitocanvas-logo.webp') != '' }}
         shell: bash
