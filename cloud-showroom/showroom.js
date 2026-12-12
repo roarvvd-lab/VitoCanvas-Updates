@@ -246,7 +246,7 @@ function populateFlagship(){
   if(!row)return null;
   const p=row.image?row:(await loadPart(row.part))[row.index];
   if(!p||p.title!==row.title||p.collection!==row.collection||p.department!==row.department)return null;
-  const src=mode==='art'&&validPreview(p.art)?p.art:validPreview(p.previews?.['#17181c'])?p.previews['#17181c']:p.image;
+  let fitted=null;if(mode==='mock'){try{fitted=await loadFitted(row,placementsOf(row)[0]||'')}catch{}}const src=mode==='art'&&validPreview(p.art)?p.art:fitted?.['#17181c']||(validPreview(p.previews?.['#17181c'])?p.previews['#17181c']:p.image);
   return validPreview(src)?src:null;
  };
  async function show(i){
@@ -303,7 +303,7 @@ function renderCollectionDirectory(){
  const up=el('collectionUp');up.hidden=!selected.length;up.onclick=()=>chooseFolder(selected.slice(0,-1));
  host.hidden=!children.length;
  function preview(img,row){
-  function apply(p){if(!img.isConnected||!p||p.title!==row.title||p.collection!==row.collection||p.department!==row.department)return;const src=validPreview(p.previews?.['#17181c'])?p.previews['#17181c']:p.image;if(validPreview(src))img.src=src}
+  async function apply(p){if(!img.isConnected||!p||p.title!==row.title||p.collection!==row.collection||p.department!==row.department)return;let fitted=null;try{fitted=await loadFitted(row,placementsOf(row)[0]||'')}catch{}const src=fitted?.['#17181c']||(validPreview(p.previews?.['#17181c'])?p.previews['#17181c']:p.image);if(img.isConnected&&validPreview(src))img.src=src}
   if(row.image)apply(row);else loadPart(row.part).then(items=>apply(items[row.index])).catch(()=>{});
  }
  for(const child of children){
