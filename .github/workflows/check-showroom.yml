@@ -1,7 +1,7 @@
 name: Showroom regression
 on:
   push:
-    branches: [v11.3-showroom-discovery, original-desktop-public-assets, finish-public-garment-controls, main]
+    branches: [v11.3-showroom-discovery, original-desktop-public-assets, finish-public-garment-controls, repair-showroom-preview-fitting, main]
     paths: ['cloud-showroom/**', 'deployment/check-showroom*.cjs', '.github/workflows/check-showroom.yml']
   pull_request:
     paths: ['cloud-showroom/**', 'deployment/check-showroom*.cjs', '.github/workflows/check-showroom.yml']
@@ -61,7 +61,15 @@ jobs:
         if: github.ref == 'refs/heads/main'
         continue-on-error: true
         run: |
-          curl -fsSL --connect-timeout 10 --max-time 25 https://vitocanvas-updates.roarvvd.workers.dev/catalog.json -o "$RUNNER_TEMP/live-catalog.json"
+          url=https://vitocanvas-updates.roarvvd.workers.dev
+          for f in index.html showroom.js catalog.json; do
+            curl -fsSL --connect-timeout 10 --max-time 25 "$url/$f?verify=$GITHUB_SHA" -o "$RUNNER_TEMP/live-$f"
+            cmp "$RUNNER_TEMP/live-$f" "cloud-showroom/$f"
+          done
+          part=$(python3 -c 'import json;print(json.load(open("cloud-showroom/catalog.json"))["parts"][0])')
+          curl -fsSL --connect-timeout 10 --max-time 25 "$url/$part?verify=$GITHUB_SHA" -o "$RUNNER_TEMP/live-first-part.json"
+          cmp "$RUNNER_TEMP/live-first-part.json" "cloud-showroom/$part"
+          echo 'PASS: Live HTML, JavaScript, catalog and first protected garment set byte-match production.'
           python3 - <<'PY'
           import json, pathlib, os
           local=json.loads(pathlib.Path('cloud-showroom/catalog.json').read_text())
