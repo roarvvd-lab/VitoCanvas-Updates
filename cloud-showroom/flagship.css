@@ -188,3 +188,5 @@ body.flagship{margin:0;background:#101013;color:#f5f2ef;font-family:system-ui,-a
 .flagship .placement-chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
 .flagship .placement-chip{font-size:11px;line-height:1.3;background:#38232d;border:1px solid #86505f;padding:4px 7px;border-radius:5px;color:#ffbdc7}
 @media(max-width:650px){.flagship #filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.flagship #filters #search{grid-column:1/-1}.flagship .premium-picker{padding:8px;min-height:58px;gap:6px}.flagship .picker-icon{flex-basis:26px;height:26px}.flagship .picker-value{font-size:12px}.flagship .filter-picker{margin:auto auto 10px;padding:15px;max-height:80dvh}.flagship .placement-chip{font-size:10px}}
+
+.flagship .placement-options-public{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.flagship .placement-options-public[hidden]{display:none!important}.flagship .placement-options-public button{min-height:44px;border:1px solid #76505e;border-radius:7px;background:#30272e;color:#f8edf1;padding:8px 12px;font-size:12px}.flagship .placement-options-public button[aria-pressed=true]{background:#6c2638;border-color:#ff849c;color:white}
