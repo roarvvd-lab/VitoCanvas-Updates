@@ -1,10 +1,10 @@
 name: Showroom regression
 on:
   push:
-    branches: [v11.3-showroom-discovery, main]
-    paths: ['cloud-showroom/**', 'deployment/check-showroom.cjs', '.github/workflows/check-showroom.yml']
+    branches: [v11.3-showroom-discovery, original-desktop-public-assets, main]
+    paths: ['cloud-showroom/**', 'deployment/check-showroom*.cjs', '.github/workflows/check-showroom.yml']
   pull_request:
-    paths: ['cloud-showroom/**', 'deployment/check-showroom.cjs', '.github/workflows/check-showroom.yml']
+    paths: ['cloud-showroom/**', 'deployment/check-showroom*.cjs', '.github/workflows/check-showroom.yml']
 permissions:
   contents: read
 jobs:
@@ -16,3 +16,15 @@ jobs:
         with:
           node-version: '22'
       - run: node deployment/check-showroom.cjs
+      - name: Validate real desktop and mobile browser
+        if: ${{ hashFiles('cloud-showroom/vitocanvas-logo.webp') != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory cloud-showroom > "$RUNNER_TEMP/showroom-server.log" 2>&1 &
+          server=$!
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          "$chrome" --headless --no-sandbox --disable-gpu --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir="$RUNNER_TEMP/showroom-browser" http://127.0.0.1:8765/ > "$RUNNER_TEMP/showroom-browser.log" 2>&1 &
+          browser=$!
+          trap 'kill "$server" "$browser" 2>/dev/null || true' EXIT
+          node deployment/check-showroom-browser.cjs "$RUNNER_TEMP/showroom-browser"

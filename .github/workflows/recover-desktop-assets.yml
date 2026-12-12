@@ -1,0 +1,25 @@
+name: Recover approved desktop visual assets
+on:
+  push:
+    branches: [original-desktop-public-assets]
+    paths: ['.github/workflows/recover-desktop-assets.yml','deployment/extract-public-assets.py']
+permissions:
+  contents: write
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract digest-verified public assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v11.2.0 --pattern VitoCanvas-Update.zip --output "$RUNNER_TEMP/desktop.zip"
+          python3 deployment/extract-public-assets.py "$RUNNER_TEMP/desktop.zip"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add cloud-showroom/vitocanvas-logo.webp cloud-showroom/desktop-signature.css
+          if ! git diff --cached --quiet; then
+            git commit -m 'Recover original VitoCanvas logo and desktop stylesheet'
+            git push origin HEAD:original-desktop-public-assets
+          fi

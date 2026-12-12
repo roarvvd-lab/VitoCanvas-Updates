@@ -1,0 +1,40 @@
+'use strict';
+const fs=require('node:fs/promises');
+const assert=require('node:assert/strict');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const profile=process.argv[2];let tab;
+ for(let i=0;i<80;i++){try{const port=Number((await fs.readFile(profile+'/DevToolsActivePort','utf8')).split('\n')[0]);tab=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(t=>t.type==='page'&&t.url.includes('127.0.0.1:8765'));if(tab)break}catch{}await sleep(250)}
+ assert(tab,'Browser unavailable');const ws=new WebSocket(tab.webSocketDebuggerUrl);
+ await new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true})});
+ let n=0;const pending=new Map();
+ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
+ const call=(method,params={})=>new Promise((resolve,reject)=>{let id=++n;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}))});
+ async function evaluate(expression){const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value}
+ async function until(expr){for(let i=0;i<80;i++){if(await evaluate(expr))return;await sleep(250)}throw Error('Timed out: '+expr)}
+ try{
+ await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+ await until("document.querySelectorAll('#grid .product').length>0 && document.querySelector('.dash-logo').naturalWidth>0");
+ assert(await evaluate("!!document.querySelector('link[href=\"./desktop-signature.css\"]').sheet"));
+ assert.equal(await evaluate("Number(document.querySelector('#publicCount').textContent)"),134);
+ let total=0;
+ for(let page=0;page<30;page++){
+  await evaluate("document.querySelectorAll('#grid img').forEach(i=>i.loading='eager');true");
+  await until("Array.from(document.querySelectorAll('#grid img')).every(i=>i.complete&&i.naturalWidth>0)");
+  total+=await evaluate("document.querySelectorAll('#grid .product').length");
+  if(await evaluate("document.querySelector('#next').disabled"))break;
+  await evaluate("document.querySelector('#next').click();true");
+ }
+ assert.equal(total,134);
+ await evaluate("document.querySelector('#sidebarAll').click();document.querySelector('#grid .media').click();true");
+ await until("document.querySelector('#inspectorImage').naturalWidth>0&&!document.querySelector('#inspectorImage').hidden");
+ assert(await evaluate("document.querySelector('#inspectorName').textContent.length>0"));
+ await evaluate("document.querySelector('#sidebarCollections button').click();true");
+ assert(await evaluate("document.querySelector('#collection').value.length>0"));
+ await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+ await sleep(500);
+ assert(await evaluate("document.documentElement.scrollWidth<=innerWidth+2"),'Mobile horizontal overflow');
+ assert(await evaluate("!document.querySelector('input[type=file],#owner,#studio,#purchase,#checkout')"),'Private controls exposed');
+ console.log('PASS: original logo/style loaded, all 134 previews decoded, sidebar and inspector operational, mobile width, no private controls.');
+ }finally{ws.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

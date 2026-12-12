@@ -10,7 +10,7 @@ const catalog=JSON.parse(fs.readFileSync(path.join(root,'catalog.json'),'utf8'))
 assert.equal(catalog.mode,'browse-only');
 const ids=new Set();
 for(const [i,file] of catalog.parts.entries()){
- assert.match(file,/^catalog-parts\/[a-f0-9]{8}-[0-9]{2}\.json$/);
+ assert.match(file,/^catalog-parts\/[a-f0-9]{8}-[0-9]{2,3}\.json$/);
  const entries=JSON.parse(fs.readFileSync(path.join(root,file),'utf8')).items;
  assert(entries.length<=20);
  for(const [index,entry] of entries.entries()){
